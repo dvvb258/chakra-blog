@@ -1,4 +1,5 @@
 using ApiHost.Authorization;
+using ApiHost.Infrastructure;
 using ApiHost.JsonConverters;
 using ApiHost.Middleware;
 using Content.Controllers;
@@ -13,7 +14,6 @@ using Logging.Infrastructure.Services;
 using MediatR;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
-using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.IdentityModel.Tokens;
 using Serilog;
 using SharedKernel.Api;
@@ -21,7 +21,6 @@ using SharedKernel.Application;
 using SharedKernel.Application.Behaviors;
 using SharedKernel.Common;
 using SharedKernel.Domain;
-using System.Net;
 using System.Security.Claims;
 using System.Text;
 using System.Text.Json;
@@ -298,19 +297,7 @@ public class Program
                     }));
         });
         builder.Services.Configure<ForwardedHeadersOptions>(options =>
-        {
-            options.ForwardedHeaders = ForwardedHeaders.XForwardedFor | ForwardedHeaders.XForwardedProto;
-            options.ForwardLimit = 2;
-            foreach (var address in builder.Configuration.GetSection("ReverseProxy:KnownProxies").Get<string[]>() ?? [])
-            {
-                options.KnownProxies.Add(IPAddress.Parse(address));
-            }
-
-            foreach (var network in builder.Configuration.GetSection("ReverseProxy:KnownNetworks").Get<string[]>() ?? [])
-            {
-                options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
-            }
-        });
+            ForwardedHeadersSetup.Configure(options, builder.Configuration));
 
         await using var app = builder.Build();
 
