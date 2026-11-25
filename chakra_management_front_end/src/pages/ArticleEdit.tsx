@@ -44,6 +44,7 @@ import { uploadMedia } from '@/api/media'
 import PermissionGuard from '@/components/PermissionGuard'
 import { PERMISSIONS } from '@/constants/permissions'
 import { useMarkdownImageUpload } from '@/hooks/useMarkdownImageUpload'
+import { MARKDOWN_PREVIEW_OPTIONS } from '@/utils/markdownSecurity'
 import { ArticleStatus, type SeriesListItemDto, type CategoryDto } from '@/types'
 import { POPULAR_TAGS, COLOR_OPTIONS, ARTICLE_STATUS_MAP } from '@/constants/article'
 import styles from './ArticleEditor.module.css'
@@ -537,6 +538,7 @@ export default function ArticleEdit() {
                 preview={!isOwner ? 'preview' : 'live'}
                 visibleDragbar={false}
                 commands={editorCommands}
+                previewOptions={MARKDOWN_PREVIEW_OPTIONS}
               />
             </div>
           </Col>

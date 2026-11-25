@@ -36,6 +36,7 @@ import * as articlesApi from '@/api/articles'
 import * as categoriesApi from '@/api/categories'
 import { uploadMedia } from '@/api/media'
 import { useMarkdownImageUpload } from '@/hooks/useMarkdownImageUpload'
+import { MARKDOWN_PREVIEW_OPTIONS } from '@/utils/markdownSecurity'
 import { usePermission } from '@/hooks/usePermission'
 import { PERMISSIONS } from '@/constants/permissions'
 import PermissionGuard from '@/components/PermissionGuard'
@@ -352,6 +353,7 @@ export default function ArticleCreate() {
                 preview="live"
                 visibleDragbar={false}
                 commands={editorCommands}
+                previewOptions={MARKDOWN_PREVIEW_OPTIONS}
               />
             </div>
           </Col>
