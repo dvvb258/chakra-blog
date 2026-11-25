@@ -331,6 +331,10 @@ public class Program
         {
             FileProvider = new Microsoft.Extensions.FileProviders.PhysicalFileProvider(physicalUploadsPath),
             RequestPath = new PathString(requestPath),
+            OnPrepareResponse = ctx =>
+            {
+                ctx.Context.Response.Headers["X-Content-Type-Options"] = "nosniff";
+            },
         });
 
         // 全链路请求追踪与 API 慢请求监控中间件（注入 TraceId 并监测全站请求耗时）
