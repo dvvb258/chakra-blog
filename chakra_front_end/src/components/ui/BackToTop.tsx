@@ -3,7 +3,8 @@
 import React, { useEffect, useState } from 'react'
 import Image from 'next/image'
 import { ArrowUp } from 'lucide-react'
-import { siteConfig } from '@/config/site'
+import { defaultSiteConfig, siteConfig } from '@/config/site'
+import { isExternalUrl, resolveSafeImageUrl } from '@/lib/url-safety'
 
 /**
  * 回到顶部按钮（波风水门 · 飞雷神瞬身二段术彩蛋）
@@ -231,13 +232,19 @@ export default function BackToTop() {
             }}
           >
             <div className="relative w-full h-full group-hover:[animation:kunaiHoverFloat_1.8s_ease-in-out_infinite]">
-              <Image
-                src={siteConfig.backToTop.icon}
-                alt={siteConfig.backToTop.iconAlt}
-                fill
-                priority
-                className="object-contain drop-shadow-sm transition-transform duration-300 group-hover:scale-110"
-              />
+              {(() => {
+                const iconSrc = resolveSafeImageUrl(siteConfig.backToTop.icon, defaultSiteConfig.backToTop.icon)
+                return (
+                  <Image
+                    src={iconSrc}
+                    alt={siteConfig.backToTop.iconAlt}
+                    fill
+                    priority
+                    unoptimized={isExternalUrl(iconSrc)}
+                    className="object-contain drop-shadow-sm transition-transform duration-300 group-hover:scale-110"
+                  />
+                )
+              })()}
             </div>
           </div>
 

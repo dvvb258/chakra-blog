@@ -2,7 +2,8 @@
 
 import React, { useState, useEffect } from 'react'
 import Image from 'next/image'
-import { siteConfig } from '@/config/site'
+import { defaultSiteConfig, siteConfig } from '@/config/site'
+import { isExternalUrl, resolveSafeImageUrl } from '@/lib/url-safety'
 
 interface TacticalLoaderProps {
   title?: string
@@ -46,13 +47,19 @@ export default function TacticalLoader({
       <div className="relative w-20 h-20 sm:w-24 sm:h-24 mb-5 animate-bounce [animation-duration:1.8s]">
         <div className="absolute -inset-1.5 rounded-full bg-theme-primary/30 blur-xs animate-spin [animation-duration:8s]" />
         <div className="relative w-full h-full rounded-full overflow-hidden ring-3 ring-white dark:ring-slate-800 shadow-lg bg-white dark:bg-slate-900">
-          <Image
-            src={siteConfig.startupLoader.icon}
-            alt="Site Logo"
-            fill
-            priority
-            className="object-cover"
-          />
+          {(() => {
+            const iconSrc = resolveSafeImageUrl(siteConfig.startupLoader.icon, defaultSiteConfig.startupLoader.icon)
+            return (
+              <Image
+                src={iconSrc}
+                alt="Site Logo"
+                fill
+                priority
+                unoptimized={isExternalUrl(iconSrc)}
+                className="object-cover"
+              />
+            )
+          })()}
         </div>
       </div>
 

@@ -2,6 +2,8 @@ import React from 'react'
 import Image from 'next/image'
 import Link from 'next/link'
 import type { Metadata } from 'next'
+import { defaultSiteConfig } from '@/config/site'
+import { isExternalUrl, resolveSafeImageUrl } from '@/lib/url-safety'
 import { buildCanonicalUrl, buildSiteAlternates, getSiteConfig } from '@/lib/site-config'
 import { Github, Mail, Flame, ShieldCheck, Zap, Mountain, Wind, Sparkles, Waves } from 'lucide-react'
 
@@ -42,6 +44,7 @@ export default async function AboutPage() {
   const config = await getSiteConfig()
   const aboutConfig = config.about
   const skillList = aboutConfig.skills
+  const avatarSrc = resolveSafeImageUrl(config.avatar, defaultSiteConfig.avatar)
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-14 animate-in fade-in duration-300">
@@ -64,9 +67,10 @@ export default async function AboutPage() {
           {/* 头像 */}
           <div className="relative w-28 h-28 rounded-full overflow-hidden ring-4 ring-theme-primary/30 shadow-xl flex-shrink-0">
             <Image
-              src={config.avatar}
+              src={avatarSrc}
               alt={config.name}
               fill
+              unoptimized={isExternalUrl(avatarSrc)}
               className="object-cover"
               priority
             />

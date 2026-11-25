@@ -4,11 +4,13 @@ import React from 'react'
 import Link from 'next/link'
 import Image from 'next/image'
 import { Home, AlertCircle, Compass, FileQuestion } from 'lucide-react'
-import { siteConfig } from '@/config/site'
+import { defaultSiteConfig, siteConfig } from '@/config/site'
+import { isExternalUrl, resolveSafeImageUrl } from '@/lib/url-safety'
 
 export default function NotFound() {
   const isAnime = siteConfig.themePreset === 'anime'
   const cfg = siteConfig.notFound
+  const imageSrc = resolveSafeImageUrl(cfg.image, defaultSiteConfig.notFound.image)
 
   return (
     <div className="min-h-[calc(100vh-14rem)] flex items-center justify-center px-4 sm:px-6 py-12 sm:py-16">
@@ -28,10 +30,11 @@ export default function NotFound() {
           <div className="my-3 flex justify-center">
             <div className="relative w-44 h-44 sm:w-56 sm:h-56 rounded-2xl overflow-hidden bg-gradient-to-b from-amber-50/60 to-transparent dark:from-slate-900/60 p-1 border border-theme-border/50 shadow-md group">
               <Image
-                src={cfg.image}
+                src={imageSrc}
                 alt={cfg.imageAlt}
                 fill
                 priority
+                unoptimized={isExternalUrl(imageSrc)}
                 className="object-cover object-top drop-shadow-md group-hover:scale-105 transition-transform duration-300"
                 sizes="(max-width: 640px) 176px, 224px"
               />

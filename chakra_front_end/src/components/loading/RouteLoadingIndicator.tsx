@@ -3,7 +3,8 @@
 import React, { useEffect, useState, useRef, useTransition, useCallback } from 'react'
 import { usePathname, useSearchParams } from 'next/navigation'
 import Image from 'next/image'
-import { siteConfig } from '@/config/site'
+import { defaultSiteConfig, siteConfig } from '@/config/site'
+import { isExternalUrl, resolveSafeImageUrl } from '@/lib/url-safety'
 
 /**
  * 全局路由切换加载进度条指示器 (RouteLoadingIndicator)
@@ -137,14 +138,20 @@ function RouteLoadingIndicatorInner() {
       {/* 顶部加载状态胶囊 */}
       <div className="flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-theme-surface/95 backdrop-blur-md border border-theme-border/80 shadow-lg shadow-theme-primary/10 text-xs font-mono">
         {/* 左侧：微标动效 */}
-        <div className="relative w-4 h-4 rounded-full overflow-hidden flex-shrink-0 animate-spin [animation-duration:8s]">
-          <Image
-            src={siteConfig.startupLoader.icon}
-            alt="Status Crest"
-            fill
-            className="object-cover"
-          />
-        </div>
+        {(() => {
+          const iconSrc = resolveSafeImageUrl(siteConfig.startupLoader.icon, defaultSiteConfig.startupLoader.icon)
+          return (
+            <div className="relative w-4 h-4 rounded-full overflow-hidden flex-shrink-0 animate-spin [animation-duration:8s]">
+              <Image
+                src={iconSrc}
+                alt="Status Crest"
+                fill
+                unoptimized={isExternalUrl(iconSrc)}
+                className="object-cover"
+              />
+            </div>
+          )
+        })()}
 
         {/* 动态脉冲点 */}
         <span className="relative flex h-2 w-2 flex-shrink-0">

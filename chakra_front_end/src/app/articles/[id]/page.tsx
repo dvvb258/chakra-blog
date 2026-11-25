@@ -12,7 +12,15 @@ import {
   ChevronRight,
   Sparkles,
 } from 'lucide-react'
-import { getArticleById, getArticleNeighbors, getArticles, resolveCoverImage, isExternalUrl } from '@/lib/api'
+import {
+  getArticleById,
+  getArticleNeighbors,
+  getArticles,
+  isExternalUrl,
+  isValidSnowflakeId,
+  resolveCoverImage,
+  resolveSafeImageUrl,
+} from '@/lib/api'
 import TacticalLoader from '@/components/loading/TacticalLoader'
 import MarkdownRenderer from '@/components/articles/MarkdownRenderer'
 import TableOfContents from '@/components/articles/TableOfContents'
@@ -20,7 +28,7 @@ import ArticleInteractions from '@/components/articles/ArticleInteractions'
 import ArticleNavigation from '@/components/articles/ArticleNavigation'
 import ReadingProgressBar from '@/components/ui/ReadingProgressBar'
 import { extractHeadings } from '@/lib/markdown'
-import { siteConfig } from '@/config/site'
+import { defaultSiteConfig } from '@/config/site'
 import { buildCanonicalUrl, buildSiteAlternates, getSiteConfig } from '@/lib/site-config'
 import { serializeJsonLd } from '@/lib/structuredData'
 
@@ -35,6 +43,10 @@ interface PageProps {
  */
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { id } = await params
+  if (!isValidSnowflakeId(id)) {
+    return { title: '文章未找到' }
+  }
+
   // 确保站点配置已就绪（命中缓存时无额外网络开销），避免冷启动时读到默认站名/封面
   const config = await getSiteConfig()
 
@@ -268,19 +280,25 @@ async function ArticleMainContentAsync({ id }: { id: string }) {
 
             {/* 作者名片 */}
             <div className="mt-10 p-6 bg-theme-surface-hover/60 rounded-2xl border border-theme-border/60 flex flex-col sm:flex-row items-center gap-5">
-              <div className="relative w-16 h-16 rounded-full overflow-hidden ring-4 ring-theme-primary/30 shadow-md flex-shrink-0">
-                <Image
-                  src={siteConfig.avatar}
-                  alt={siteConfig.name}
-                  fill
-                  className="object-cover"
-                />
-              </div>
+              {(() => {
+                const avatarSrc = resolveSafeImageUrl(config.avatar, defaultSiteConfig.avatar)
+                return (
+                  <div className="relative w-16 h-16 rounded-full overflow-hidden ring-4 ring-theme-primary/30 shadow-md flex-shrink-0">
+                    <Image
+                      src={avatarSrc}
+                      alt={config.name}
+                      fill
+                      unoptimized={isExternalUrl(avatarSrc)}
+                      className="object-cover"
+                    />
+                  </div>
+                )
+              })()}
               <div className="text-center sm:text-left flex-1">
                 <div className="flex items-center justify-center sm:justify-start gap-2">
-                  <h4 className="font-extrabold text-slate-800 dark:text-slate-100 text-sm">{siteConfig.name}</h4>
+                  <h4 className="font-extrabold text-slate-800 dark:text-slate-100 text-sm">{config.name}</h4>
                   <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-theme-surface text-theme-primary font-bold border border-theme-border/60">
-                    {siteConfig.authorSubtitle}
+                    {config.authorSubtitle}
                   </span>
                 </div>
               </div>
@@ -312,6 +330,9 @@ async function ArticleMainContentAsync({ id }: { id: string }) {
  */
 export default async function ArticleDetailPage({ params }: PageProps) {
   const { id } = await params
+  if (!isValidSnowflakeId(id)) {
+    notFound()
+  }
 
   return (
     <>

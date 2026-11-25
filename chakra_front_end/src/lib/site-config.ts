@@ -7,6 +7,7 @@ import {
   type SiteConfigOverrides,
 } from '@/config/site'
 import { getApiBaseUrl } from './api'
+import { resolveSafeImageUrl } from './url-safety'
 
 /**
  * 站点配置缓存时长（毫秒）：后台保存后最迟 60 秒在所有实例生效
@@ -76,7 +77,7 @@ async function fetchSiteConfig(): Promise<SiteConfig> {
     }
 
     const payload = (await response.json()) as { data?: SiteConfigOverrides | null }
-    const value = normalizeUrl(mergeSiteConfig<SiteConfig>(defaultSiteConfig, payload?.data ?? {}))
+    const value = normalizeSiteConfig(mergeSiteConfig<SiteConfig>(defaultSiteConfig, payload?.data ?? {}))
     cache = { value, expiresAt: Date.now() + CACHE_TTL_MS }
     return value
   } catch (error) {
@@ -85,7 +86,7 @@ async function fetchSiteConfig(): Promise<SiteConfig> {
       console.warn('[site-config] 读取站点设置失败，已回退默认配置：', error)
     }
 
-    const value = normalizeUrl(mergeSiteConfig<SiteConfig>(defaultSiteConfig, {}))
+    const value = normalizeSiteConfig(mergeSiteConfig<SiteConfig>(defaultSiteConfig, {}))
     cache = { value, expiresAt: Date.now() + ERROR_RETRY_MS }
     return value
   } finally {
@@ -94,20 +95,41 @@ async function fetchSiteConfig(): Promise<SiteConfig> {
 }
 
 /**
- * 站点地址容错：后台误填非绝对 HTTP(S) 地址时回退默认值，避免 new URL() 抛错导致整页 500
+ * 站点配置安全规范化：
+ * 1. 站点 URL 非绝对 HTTP(S) 地址时回退默认值，避免 new URL() 抛错导致整页 500
+ * 2. 站点头像、默认封面与插画图标等图片路径仅允许安全相对路径或 HTTP(S) 外链，防后台误填或畸形字符串触发 Next.js <Image> 崩溃
  */
-function normalizeUrl(config: SiteConfig): SiteConfig {
+function normalizeSiteConfig(config: SiteConfig): SiteConfig {
   const rawUrl = typeof config.url === 'string' ? config.url.trim().replace(/\/+$/, '') : ''
+  let safeUrl = defaultSiteConfig.url.replace(/\/+$/, '')
   try {
     const parsed = new URL(rawUrl)
     if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
-      return { ...config, url: rawUrl }
+      safeUrl = rawUrl
     }
   } catch {
     // 忽略解析异常，走默认值
   }
 
-  return { ...config, url: defaultSiteConfig.url.replace(/\/+$/, '') }
+  return {
+    ...config,
+    url: safeUrl,
+    avatar: resolveSafeImageUrl(config.avatar, defaultSiteConfig.avatar),
+    defaultCover: resolveSafeImageUrl(config.defaultCover, defaultSiteConfig.defaultCover),
+    favicon: resolveSafeImageUrl(config.favicon, defaultSiteConfig.favicon),
+    startupLoader: {
+      ...config.startupLoader,
+      icon: resolveSafeImageUrl(config.startupLoader.icon, defaultSiteConfig.startupLoader.icon),
+    },
+    notFound: {
+      ...config.notFound,
+      image: resolveSafeImageUrl(config.notFound.image, defaultSiteConfig.notFound.image),
+    },
+    backToTop: {
+      ...config.backToTop,
+      icon: resolveSafeImageUrl(config.backToTop.icon, defaultSiteConfig.backToTop.icon),
+    },
+  }
 }
 
 /**

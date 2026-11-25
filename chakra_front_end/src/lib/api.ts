@@ -1,5 +1,13 @@
 import { Article, ArticleQueryParams, Category, PagedList, Series, SeriesQueryParams } from '@/types'
-import { siteConfig } from '@/config/site'
+import { defaultSiteConfig, siteConfig } from '@/config/site'
+import {
+  isExternalUrl,
+  isValidSnowflakeId,
+  normalizeSnowflakeId,
+  resolveSafeImageUrl,
+} from '@/lib/url-safety'
+
+export { isExternalUrl, isValidSnowflakeId, resolveSafeImageUrl }
 
 /** 站点默认作者名（运行期读取，避免在模块初始化阶段固化为默认值） */
 function defaultAuthor(): string {
@@ -23,21 +31,11 @@ const DEFAULT_REVALIDATE = 60
 
 /**
  * 统一解析封面图片地址：
- * 1. 优先使用 API 返回的 coverUrl
- * 2. 未提供则使用 siteConfig.defaultCover
+ * 1. 优先使用经过安全校验的 API coverUrl
+ * 2. 缺失或格式非法时回退至站点默认封面（再回退系统预置封面）
  */
 export function resolveCoverImage(cover?: string | null): string {
-  const trimmed = cover?.trim()
-  return trimmed ? trimmed : siteConfig.defaultCover
-}
-
-/**
- * 判断是否为外部绝对网络链接（S3 / OSS / 外部图床）
- */
-export function isExternalUrl(url?: string | null): boolean {
-  if (!url) return false
-  const trimmed = url.trim()
-  return trimmed.startsWith('http://') || trimmed.startsWith('https://')
+  return resolveSafeImageUrl(cover, resolveSafeImageUrl(siteConfig.defaultCover, defaultSiteConfig.defaultCover))
 }
 
 // ---- 原始后端数据类型 ----
@@ -266,7 +264,10 @@ export async function getArticles(params: ArticleQueryParams = {}): Promise<Page
  * 获取单篇文章详情 (/api/articles/:id)
  */
 export async function getArticleById(id: string | number): Promise<Article | null> {
-  const url = buildUrl(`/articles/${id}`)
+  const safeId = normalizeSnowflakeId(id)
+  if (!safeId) return null
+
+  const url = buildUrl(`/articles/${encodeURIComponent(safeId)}`)
   const raw = await apiFetch<{ data?: RawArticleData } & RawArticleData>(url, {
     next: { revalidate: DEFAULT_REVALIDATE },
   }, true)
@@ -286,7 +287,10 @@ export async function getArticleNeighbors(id: string | number): Promise<{
   prev: Pick<Article, 'id' | 'title'> | null
   next: Pick<Article, 'id' | 'title'> | null
 }> {
-  const url = buildUrl(`/articles/${id}/neighbors`)
+  const safeId = normalizeSnowflakeId(id)
+  if (!safeId) return { prev: null, next: null }
+
+  const url = buildUrl(`/articles/${encodeURIComponent(safeId)}/neighbors`)
   const raw = await apiFetch<{ data?: { prev?: RawArticleData; next?: RawArticleData } }>(url, {
     next: { revalidate: DEFAULT_REVALIDATE },
   }, true)
@@ -332,7 +336,10 @@ export async function getSeriesList(params: SeriesQueryParams = {}): Promise<{ i
  * 获取系列详情 (/api/series/:id)
  */
 export async function getSeriesById(id: string | number): Promise<Series | null> {
-  const url = buildUrl(`/series/${id}`)
+  const safeId = normalizeSnowflakeId(id)
+  if (!safeId) return null
+
+  const url = buildUrl(`/series/${encodeURIComponent(safeId)}`)
   const raw = await apiFetch<{ data?: RawSeriesData } & RawSeriesData>(url, {
     next: { revalidate: DEFAULT_REVALIDATE },
   }, true)
@@ -445,8 +452,10 @@ export async function recordSystemVisit(): Promise<void> {
  * 文章阅读量上报 (/api/stats/articles/:id/view)
  */
 export async function recordArticleView(id: string | number): Promise<void> {
+  const safeId = normalizeSnowflakeId(id)
+  if (!safeId) return
   const visitorId = getVisitorId()
-  await apiFetch(buildUrl(`/stats/articles/${id}/view`), {
+  await apiFetch(buildUrl(`/stats/articles/${encodeURIComponent(safeId)}/view`), {
     method: 'POST',
     cache: 'no-store',
     headers: visitorId ? { 'X-Visitor-Id': visitorId } : undefined,
@@ -457,8 +466,10 @@ export async function recordArticleView(id: string | number): Promise<void> {
  * 文章点赞上报 (/api/stats/articles/:id/like)
  */
 export async function likeArticle(id: string | number): Promise<void> {
+  const safeId = normalizeSnowflakeId(id)
+  if (!safeId) throw new Error('无效的文章 ID')
   const visitorId = getVisitorId()
-  await apiFetch(buildUrl(`/stats/articles/${id}/like`), {
+  await apiFetch(buildUrl(`/stats/articles/${encodeURIComponent(safeId)}/like`), {
     method: 'POST',
     cache: 'no-store',
     headers: visitorId ? { 'X-Visitor-Id': visitorId } : undefined,
@@ -469,8 +480,10 @@ export async function likeArticle(id: string | number): Promise<void> {
  * 文章取消点赞 (/api/stats/articles/:id/like)
  */
 export async function unlikeArticle(id: string | number): Promise<void> {
+  const safeId = normalizeSnowflakeId(id)
+  if (!safeId) throw new Error('无效的文章 ID')
   const visitorId = getVisitorId()
-  await apiFetch(buildUrl(`/stats/articles/${id}/like`), {
+  await apiFetch(buildUrl(`/stats/articles/${encodeURIComponent(safeId)}/like`), {
     method: 'DELETE',
     cache: 'no-store',
     headers: visitorId ? { 'X-Visitor-Id': visitorId } : undefined,

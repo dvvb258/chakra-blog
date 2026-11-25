@@ -3,7 +3,7 @@ import Link from 'next/link'
 import Image from 'next/image'
 import { notFound } from 'next/navigation'
 import type { Metadata } from 'next'
-import { getSeriesById, isExternalUrl } from '@/lib/api'
+import { getSeriesById, isExternalUrl, isValidSnowflakeId } from '@/lib/api'
 import { buildCanonicalUrl, buildSiteAlternates, getSiteConfig } from '@/lib/site-config'
 import TacticalLoader from '@/components/loading/TacticalLoader'
 import { Clock, ArrowRight, ArrowLeft, ChevronRight } from 'lucide-react'
@@ -14,6 +14,10 @@ interface PageProps {
 
 export async function generateMetadata({ params }: PageProps): Promise<Metadata> {
   const { id } = await params
+  if (!isValidSnowflakeId(id)) {
+    return { title: '专栏未找到' }
+  }
+
   const config = await getSiteConfig()
 
   try {
@@ -144,6 +148,9 @@ async function SeriesMainContentAsync({ id }: { id: string }) {
  */
 export default async function SeriesDetailPage({ params }: PageProps) {
   const { id } = await params
+  if (!isValidSnowflakeId(id)) {
+    notFound()
+  }
 
   return (
     <div className="max-w-5xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-12">

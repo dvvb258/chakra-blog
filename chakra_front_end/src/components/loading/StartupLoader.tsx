@@ -3,7 +3,8 @@
 import React, { useState, useEffect } from 'react'
 import Image from 'next/image'
 import styles from './StartupLoader.module.css'
-import { siteConfig } from '@/config/site'
+import { defaultSiteConfig, siteConfig } from '@/config/site'
+import { isExternalUrl, resolveSafeImageUrl } from '@/lib/url-safety'
 
 /**
  * 开屏启动动效组件 (StartupLoader)
@@ -35,9 +36,10 @@ export default function StartupLoader() {
   if (mounted && !shouldShow) return null
 
   const isAnime = siteConfig.themePreset === 'anime'
-  const logoSrc = isAnime
-    ? (siteConfig.startupLoader.icon || siteConfig.avatar)
-    : (siteConfig.avatar || '/favicon.svg')
+  const logoSrc = resolveSafeImageUrl(
+    isAnime ? (siteConfig.startupLoader.icon || siteConfig.avatar) : (siteConfig.avatar || '/favicon.svg'),
+    defaultSiteConfig.startupLoader.icon
+  )
 
   return (
     <div
@@ -51,7 +53,7 @@ export default function StartupLoader() {
           alt={siteConfig.name || 'Site Logo'}
           fill
           priority
-          unoptimized={logoSrc.startsWith('http')}
+          unoptimized={isExternalUrl(logoSrc)}
           className={styles.avatarImg}
         />
       </div>
