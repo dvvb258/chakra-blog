@@ -1,4 +1,6 @@
+using System.Text.Json.Serialization;
 using Content.Application.Series.DTOs;
+using Microsoft.AspNetCore.Mvc.ModelBinding;
 using SharedKernel.Application;
 using SharedKernel.Application.CQRS;
 
@@ -17,6 +19,11 @@ public sealed record GetSeriesListQuery : IQuery<PagedResult<SeriesListItemDto>>
 
     /// <summary>作者筛选</summary>
     public string? Author { get; init; }
+
+    /// <summary>是否仅统计已发布文章数量（公开端默认 true，管理端按需放开为 false）</summary>
+    [BindNever]
+    [JsonIgnore]
+    public bool OnlyPublished { get; init; } = true;
 
     /// <summary>页码</summary>
     public int PageIndex

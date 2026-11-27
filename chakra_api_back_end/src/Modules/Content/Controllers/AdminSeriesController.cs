@@ -40,7 +40,7 @@ public class AdminSeriesController : BaseApiController
     [ProducesResponseType(typeof(ApiResult<PagedResult<SeriesListItemDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetListAsync([FromQuery] GetSeriesListQuery query, CancellationToken cancellationToken)
     {
-        var result = await _mediator.Send(query, cancellationToken);
+        var result = await _mediator.Send(query with { OnlyPublished = false }, cancellationToken);
         return Success(result);
     }
 

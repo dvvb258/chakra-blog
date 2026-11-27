@@ -1,5 +1,6 @@
 using Content.Application.Common;
 using Content.Application.Series.DTOs;
+using Content.Domain.Enums;
 using Dapper;
 using SharedKernel.Application;
 using SharedKernel.Application.CQRS;
@@ -37,10 +38,14 @@ public sealed class GetSeriesListQueryHandler : IQueryHandler<GetSeriesListQuery
 
         var whereClause = "WHERE " + string.Join(" AND ", conditions);
 
+        var articleCountCondition = request.OnlyPublished
+            ? "series_id = s.id AND is_del = false AND status = @PublishedStatus"
+            : "series_id = s.id AND is_del = false";
+
         var countSql = $"SELECT COUNT(*) FROM series {whereClause}";
         var dataSql = $"""
             SELECT id, name, description, cover_url, theme, author, created_at, updated_at, version,
-                   (SELECT COUNT(*) FROM articles WHERE series_id = s.id AND is_del = false) AS article_count
+                   (SELECT COUNT(*) FROM articles WHERE {articleCountCondition}) AS article_count
             FROM series s
             {whereClause}
             ORDER BY created_at DESC, id DESC
@@ -57,6 +62,7 @@ public sealed class GetSeriesListQueryHandler : IQueryHandler<GetSeriesListQuery
         {
             Keyword = $"%{request.Keyword}%",
             Author = request.Author,
+            PublishedStatus = (int)ArticleStatus.Published,
             Offset = (request.PageIndex - 1) * request.PageSize,
             PageSize = request.PageSize
         };

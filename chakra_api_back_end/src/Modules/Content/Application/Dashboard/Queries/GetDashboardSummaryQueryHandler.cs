@@ -35,6 +35,10 @@ public sealed class GetDashboardSummaryQueryHandler : IQueryHandler<GetDashboard
         // 1. 发起访问量异步查询（与数据库查询并发执行，支持 Redis 与单机内存降级）
         var visitsTask = _statsTracker.GetSystemVisitsAsync(cancellationToken);
 
+        // 基于应用业务基准时区计算近 7 天起始零点（并转为 UTC 参数），避免依赖数据库会话 CURRENT_DATE 时区
+        var nowLocal = TimeZoneHelper.ConvertToLocalTime(DateTime.UtcNow);
+        var trendStartUtc = TimeZoneHelper.NormalizeToUtc(nowLocal.Date.AddDays(-6));
+
         // 2. 使用 Dapper QueryMultipleAsync 单次网络往返 (Single Round-Trip) 批量执行全部 SQL
         // 彻底杜绝在同一物理连接上并发执行多条 SQL 引起的 NpgsqlOperationInProgressException 异常
         var batchSql = $"""
@@ -55,13 +59,13 @@ public sealed class GetDashboardSummaryQueryHandler : IQueryHandler<GetDashboard
             LIMIT 5;
             SELECT to_char(created_at AT TIME ZONE '{TimeZoneHelper.DbTimeZone}', 'MM-DD') AS date, COUNT(*) AS count
             FROM articles
-            WHERE is_del = false AND created_at >= (CURRENT_DATE - INTERVAL '6 days')::timestamptz
+            WHERE is_del = false AND created_at >= @TrendStartUtc
             GROUP BY to_char(created_at AT TIME ZONE '{TimeZoneHelper.DbTimeZone}', 'MM-DD')
             ORDER BY date ASC;
             """;
 
         using var multi = await connection.QueryMultipleAsync(
-            new CommandDefinition(batchSql, cancellationToken: cancellationToken));
+            new CommandDefinition(batchSql, new { TrendStartUtc = trendStartUtc }, cancellationToken: cancellationToken));
 
         var totalArticles = await multi.ReadFirstOrDefaultAsync<int>();
         var totalViews = await multi.ReadFirstOrDefaultAsync<long>();
@@ -75,7 +79,6 @@ public sealed class GetDashboardSummaryQueryHandler : IQueryHandler<GetDashboard
         // 整理近 7 天完整日期数据（补齐没有发文的日期）
         var trendMap = trendRows.ToDictionary(r => r.Date, r => (int)r.Count);
         var trendList = new List<TrendItemDto>();
-        var nowLocal = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TimeZoneHelper.AppTimeZone);
 
         for (var i = 6; i >= 0; i--)
         {

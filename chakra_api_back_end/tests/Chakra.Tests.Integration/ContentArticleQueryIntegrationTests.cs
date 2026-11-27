@@ -108,6 +108,15 @@ public sealed class ContentArticleQueryIntegrationTests : PostgresIntegrationTes
         result!.Articles.Should().ContainSingle();
         result.Articles[0].Id.Should().Be(3001);
         result.Articles[0].CategoryName.Should().Be("Series category");
+
+        var listHandler = new GetSeriesListQueryHandler(new NpgsqlConnectionFactory(ConnectionString));
+        var publicSeriesList = await listHandler.Handle(new GetSeriesListQuery(), CancellationToken.None);
+        var adminSeriesList = await listHandler.Handle(new GetSeriesListQuery { OnlyPublished = false }, CancellationToken.None);
+
+        publicSeriesList.Items.Should().ContainSingle();
+        publicSeriesList.Items[0].ArticleCount.Should().Be(1);
+        adminSeriesList.Items.Should().ContainSingle();
+        adminSeriesList.Items[0].ArticleCount.Should().Be(2);
     }
 
     [PostgresFact]
