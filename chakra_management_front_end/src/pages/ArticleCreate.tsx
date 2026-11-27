@@ -61,9 +61,8 @@ export default function ArticleCreate() {
   const [popularTags, setPopularTags] = useState<string[]>(POPULAR_TAGS)
   const [submitting, setSubmitting] = useState(false)
   const isSubmittedRef = useRef(false)
-  const isAdmin = user?.role === 'Admin'
-  const { hasPermission } = usePermission()
-  const [targetStatus, setTargetStatus] = useState<number>(ArticleStatus.Draft)
+  const { hasPermission, isAdmin } = usePermission()
+  const targetStatusRef = useRef<number>(ArticleStatus.Draft)
 
   // 权限防线：未获得创作文章权限的普通用户禁止进入创作工作台
   useEffect(() => {
@@ -204,12 +203,14 @@ export default function ArticleCreate() {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault()
+        if (submitting) return
+        targetStatusRef.current = ArticleStatus.Draft
         form.submit()
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [form])
+  }, [form, submitting])
 
   // 提交发布
   const handleSubmit = async (values: {
@@ -240,13 +241,15 @@ export default function ArticleCreate() {
         readingTime: values.readingTime || estimatedTime,
         coverColor: values.coverColor || '#0284c7',
         coverUrl: coverUrl || undefined,
-        status: targetStatus,
+        status: targetStatusRef.current,
         isPinned: isAdmin ? !!values.isPinned : false,
       })
       isSubmittedRef.current = true
-      const successTip = targetStatus === ArticleStatus.Published
+      const submittedStatus = targetStatusRef.current
+      targetStatusRef.current = ArticleStatus.Draft
+      const successTip = submittedStatus === ArticleStatus.Published
         ? '文章已正式发布上线'
-        : targetStatus === ArticleStatus.PendingReview
+        : submittedStatus === ArticleStatus.PendingReview
         ? '文章已成功提交管理员审核'
         : '文章草稿已成功保存'
       message.success(successTip)
@@ -290,7 +293,7 @@ export default function ArticleCreate() {
             <Button
               loading={submitting}
               onClick={() => {
-                setTargetStatus(ArticleStatus.Draft)
+                targetStatusRef.current = ArticleStatus.Draft
                 form.submit()
               }}
             >
@@ -303,7 +306,7 @@ export default function ArticleCreate() {
               icon={<SendOutlined />}
               loading={submitting}
               onClick={() => {
-                setTargetStatus(ArticleStatus.PendingReview)
+                targetStatusRef.current = ArticleStatus.PendingReview
                 form.submit()
               }}
               style={{ padding: '0 24px', height: 38, fontWeight: 600 }}

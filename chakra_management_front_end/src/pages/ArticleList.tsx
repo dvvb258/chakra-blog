@@ -37,6 +37,7 @@ import * as articlesApi from '@/api/articles'
 import * as categoriesApi from '@/api/categories'
 import PermissionGuard from '@/components/PermissionGuard'
 import { PERMISSIONS } from '@/constants/permissions'
+import { isAdminRole, isArticleOwner } from '@/utils/permission'
 import { ArticleStatus, type ArticleListItemDto, type SeriesListItemDto, type CategoryDto } from '@/types'
 import { getCategoryColor, ARTICLE_STATUS_MAP, ARTICLE_STATUS_OPTIONS } from '@/constants/article'
 import styles from './ArticleList.module.css'
@@ -47,7 +48,7 @@ export default function ArticleList() {
   const { message } = App.useApp()
   const navigate = useNavigate()
   const user = useAuthStore((s) => s.user)
-  const isAdmin = user?.role === 'Admin'
+  const isAdmin = isAdminRole(user?.role)
 
   const [data, setData] = useState<ArticleListItemDto[]>([])
   const [seriesList, setSeriesList] = useState<SeriesListItemDto[]>([])
@@ -359,7 +360,7 @@ export default function ArticleList() {
       width: 220,
       fixed: 'right',
       render: (_, record) => {
-        const isOwner = !record.createdByUserId || String(record.createdByUserId) === String(user?.id)
+        const isOwner = isArticleOwner(record.createdByUserId, user?.id)
         // 方案 A 归属权隔离：删除操作允许作者或管理员
         const canDelete = isAdmin || isOwner
 

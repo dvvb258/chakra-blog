@@ -37,6 +37,7 @@ import {
 import { useNavigate, useParams } from 'react-router-dom'
 import MDEditor from '@uiw/react-md-editor'
 import { useAuthStore } from '@/stores/authStore'
+import { isAdminRole, isArticleOwner } from '@/utils/permission'
 import { getFrontUrl } from '@/config/brand'
 import * as articlesApi from '@/api/articles'
 import * as categoriesApi from '@/api/categories'
@@ -57,9 +58,9 @@ export default function ArticleEdit() {
   const { id } = useParams<{ id: string }>()
   const [form] = Form.useForm()
   const user = useAuthStore((s) => s.user)
-  const isAdmin = user?.role === 'Admin'
+  const isAdmin = isAdminRole(user?.role)
   const [createdByUserId, setCreatedByUserId] = useState<string | number | null>(null)
-  const isOwner = !createdByUserId || String(createdByUserId) === String(user?.id)
+  const isOwner = isArticleOwner(createdByUserId, user?.id)
   const canEdit = isAdmin || isOwner
 
   const [content, setContent] = useState('')
@@ -72,7 +73,7 @@ export default function ArticleEdit() {
   const [loading, setLoading] = useState(true)
   const [submitting, setSubmitting] = useState(false)
   const [currentStatus, setCurrentStatus] = useState<number>(ArticleStatus.Published)
-  const [targetStatus, setTargetStatus] = useState<number | undefined>(undefined)
+  const targetStatusRef = useRef<number | undefined>(undefined)
   const [version, setVersion] = useState<number>(0)
   const isSavedRef = useRef(false)
   const initialContentRef = useRef('')
@@ -177,9 +178,9 @@ export default function ArticleEdit() {
 
         if (articleData) {
           const ownerId = articleData.createdByUserId
-          setCreatedByUserId(ownerId || null)
+          setCreatedByUserId(ownerId ?? null)
 
-          const articleIsOwner = !ownerId || String(ownerId) === String(user?.id)
+          const articleIsOwner = isArticleOwner(ownerId, user?.id)
           // 权限隔离校验：非作者且非管理员无权查看他人文章
           if (!articleIsOwner && !isAdmin) {
             message.warning('权限不足：只有文章创建者本人才能查看此文章')
@@ -190,11 +191,14 @@ export default function ArticleEdit() {
           const targetCatId = articleData.categoryId && String(articleData.categoryId) !== '0'
             ? String(articleData.categoryId)
             : undefined
+          const targetSeriesId = articleData.seriesId && String(articleData.seriesId) !== '0'
+            ? String(articleData.seriesId)
+            : undefined
 
           form.setFieldsValue({
             title: articleData.title,
             categoryId: targetCatId,
-            seriesId: articleData.seriesId || undefined,
+            seriesId: targetSeriesId,
             tags: articleData.tags || [],
             readingTime: articleData.readingTime || 3,
             coverColor: articleData.coverColor || '#0284c7',
@@ -247,17 +251,19 @@ export default function ArticleEdit() {
     }
   }
 
-  // 快捷键保存：Ctrl+S / Cmd+S
+  // 快捷键保存：Ctrl+S / Cmd+S（重置按钮预设状态，遵循当前权限与状态保存策略）
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 's') {
         e.preventDefault()
+        if (submitting) return
+        targetStatusRef.current = undefined
         form.submit()
       }
     }
     window.addEventListener('keydown', handleKeyDown)
     return () => window.removeEventListener('keydown', handleKeyDown)
-  }, [form])
+  }, [form, submitting])
 
   // 管理员审核通过并发布文章
   const handleApprove = async () => {
@@ -308,7 +314,9 @@ export default function ArticleEdit() {
     }
 
     setSubmitting(true)
-    const finalTargetStatus = targetStatus !== undefined ? targetStatus
+    const explicitStatus = targetStatusRef.current
+    targetStatusRef.current = undefined
+    const finalTargetStatus = explicitStatus !== undefined ? explicitStatus
       : (!isAdmin && currentStatus === ArticleStatus.Published ? ArticleStatus.Draft : currentStatus)
 
     try {
@@ -420,7 +428,7 @@ export default function ArticleEdit() {
               <Button
                 loading={submitting}
                 onClick={() => {
-                  setTargetStatus(ArticleStatus.Draft)
+                  targetStatusRef.current = ArticleStatus.Draft
                   form.submit()
                 }}
               >
@@ -432,7 +440,7 @@ export default function ArticleEdit() {
                 icon={<CheckCircleOutlined />}
                 loading={submitting}
                 onClick={() => {
-                  setTargetStatus(ArticleStatus.Published)
+                  targetStatusRef.current = ArticleStatus.Published
                   form.submit()
                 }}
                 style={{ backgroundColor: '#10b981', borderColor: '#10b981', padding: '0 20px', height: 38, fontWeight: 600 }}
@@ -446,7 +454,7 @@ export default function ArticleEdit() {
               <Button
                 loading={submitting}
                 onClick={() => {
-                  setTargetStatus(ArticleStatus.Draft)
+                  targetStatusRef.current = ArticleStatus.Draft
                   form.submit()
                 }}
               >
@@ -458,7 +466,7 @@ export default function ArticleEdit() {
                 icon={<SendOutlined />}
                 loading={submitting}
                 onClick={() => {
-                  setTargetStatus(ArticleStatus.PendingReview)
+                  targetStatusRef.current = ArticleStatus.PendingReview
                   form.submit()
                 }}
                 style={{ padding: '0 20px', height: 38, fontWeight: 600 }}
