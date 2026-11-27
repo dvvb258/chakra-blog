@@ -117,7 +117,7 @@ CREATE TABLE IF NOT EXISTS users (
     deleted_at TIMESTAMPTZ NULL
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS ix_users_username ON users (username);
+CREATE UNIQUE INDEX IF NOT EXISTS ix_users_username ON users (username) WHERE is_del = FALSE;
 CREATE UNIQUE INDEX IF NOT EXISTS ix_users_email ON users (email) WHERE email IS NOT NULL AND is_del = FALSE;
 CREATE UNIQUE INDEX IF NOT EXISTS ix_users_github_id ON users (github_id) WHERE github_id IS NOT NULL AND is_del = FALSE;
 CREATE INDEX IF NOT EXISTS ix_users_is_del ON users (is_del);
@@ -198,7 +198,7 @@ CREATE INDEX IF NOT EXISTS ix_exception_logs_trace_id ON exception_logs (trace_i
 -- 9. 角色表 (roles)
 CREATE TABLE IF NOT EXISTS roles (
     id BIGINT PRIMARY KEY,
-    code VARCHAR(30) UNIQUE NOT NULL,
+    code VARCHAR(30) NOT NULL,
     name VARCHAR(50) NOT NULL,
     description VARCHAR(200) NOT NULL DEFAULT '',
     is_system BOOLEAN NOT NULL DEFAULT FALSE,
@@ -209,7 +209,7 @@ CREATE TABLE IF NOT EXISTS roles (
     deleted_at TIMESTAMPTZ NULL
 );
 
-CREATE UNIQUE INDEX IF NOT EXISTS ix_roles_code ON roles (code);
+CREATE UNIQUE INDEX IF NOT EXISTS ix_roles_code ON roles (code) WHERE is_del = FALSE;
 
 -- 10. 菜单与权限资源表 (menus)
 CREATE TABLE IF NOT EXISTS menus (
@@ -274,7 +274,7 @@ INSERT INTO roles (id, code, name, description, is_system, created_at, is_del)
 VALUES 
     (1, 'Admin', '超级管理员', '系统最高管理权限，负责文章审核、用户角色分配与系统维护', TRUE, NOW(), FALSE),
     (2, 'Editor', '内容编辑者', '文章创作权限，创建文章草稿、提交管理员审核，仅可管理自身文章', TRUE, NOW(), FALSE)
-ON CONFLICT (code) DO NOTHING;
+ON CONFLICT (code) WHERE is_del = FALSE DO NOTHING;
 
 -- 预置首次登录管理员（用户名 admin，初始密码 AdminPassword123!；生产部署必须修改）
 INSERT INTO users (id, username, email, password_hash, nickname, role, is_active, created_at, is_del)
@@ -288,7 +288,7 @@ VALUES (
     TRUE,
     NOW(),
     FALSE)
-ON CONFLICT (username) DO NOTHING;
+ON CONFLICT (username) WHERE is_del = FALSE DO NOTHING;
 
 -- 预置系统核心菜单与细粒度按钮权限项 (type: 1-目录, 2-菜单/页面, 3-按钮/操作)
 INSERT INTO menus (id, parent_id, name, path, permission_code, icon, sort, is_hidden, type, created_at, is_del)

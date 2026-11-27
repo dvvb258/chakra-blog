@@ -51,9 +51,7 @@ public sealed class CreateMenuCommandHandler : ICommandHandler<CreateMenuCommand
             }
         }
 
-        var permCode = string.IsNullOrWhiteSpace(req.PermissionCode)
-            ? req.Path.Trim().TrimStart('/').Replace('/', ':')
-            : req.PermissionCode.Trim();
+        var permCode = MenuPermissionHelper.Resolve(menuType, req.Path, req.PermissionCode);
 
         var menu = new Menu(
             name: req.Name.Trim(),

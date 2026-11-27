@@ -62,7 +62,8 @@ public class IdentityDbContext : ModuleDbContext
                 .HasMaxLength(50)
                 .IsRequired();
             builder.HasIndex(u => u.Username)
-                .IsUnique();
+                .IsUnique()
+                .HasFilter("is_del = false");
 
             builder.Property(u => u.Email)
                 .HasMaxLength(100);
@@ -119,7 +120,8 @@ public class IdentityDbContext : ModuleDbContext
                 .HasMaxLength(30)
                 .IsRequired();
             builder.HasIndex(r => r.Code)
-                .IsUnique();
+                .IsUnique()
+                .HasFilter("is_del = false");
 
             builder.Property(r => r.Name)
                 .HasMaxLength(50)

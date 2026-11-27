@@ -78,8 +78,10 @@ public class Menu : Entity, IAggregateRoot
         : base(id ?? SnowflakeIdGenerator.NextId())
     {
         Name = string.IsNullOrWhiteSpace(name) ? throw new ArgumentException("菜单名称不能为空", nameof(name)) : name.Trim();
-        Path = string.IsNullOrWhiteSpace(path) ? "/" : path.Trim();
-        PermissionCode = string.IsNullOrWhiteSpace(permissionCode) ? path : permissionCode.Trim();
+        Path = type == MenuType.Button
+            ? (path?.Trim() ?? string.Empty)
+            : (string.IsNullOrWhiteSpace(path) ? "/" : path.Trim());
+        PermissionCode = string.IsNullOrWhiteSpace(permissionCode) ? Path : permissionCode.Trim();
         ParentId = parentId;
         Icon = icon?.Trim();
         Sort = sort;
@@ -101,7 +103,9 @@ public class Menu : Entity, IAggregateRoot
     public void Update(string name, string path, string permissionCode, long? parentId, string? icon, int sort, bool isHidden, MenuType type = MenuType.Menu)
     {
         Name = string.IsNullOrWhiteSpace(name) ? Name : name.Trim();
-        Path = string.IsNullOrWhiteSpace(path) ? Path : path.Trim();
+        Path = type == MenuType.Button
+            ? (path?.Trim() ?? string.Empty)
+            : (string.IsNullOrWhiteSpace(path) ? Path : path.Trim());
         PermissionCode = string.IsNullOrWhiteSpace(permissionCode) ? PermissionCode : permissionCode.Trim();
         ParentId = parentId;
         Icon = icon?.Trim();

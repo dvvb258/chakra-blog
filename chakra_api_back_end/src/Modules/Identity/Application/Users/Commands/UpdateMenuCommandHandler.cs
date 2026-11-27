@@ -62,9 +62,7 @@ public sealed class UpdateMenuCommandHandler : ICommandHandler<UpdateMenuCommand
             }
         }
 
-        var permCode = string.IsNullOrWhiteSpace(req.PermissionCode)
-            ? req.Path.Trim().TrimStart('/').Replace('/', ':')
-            : req.PermissionCode.Trim();
+        var permCode = MenuPermissionHelper.Resolve(menuType, req.Path, req.PermissionCode);
 
         var parentId = req.ParentId is > 0 ? req.ParentId : null;
 
