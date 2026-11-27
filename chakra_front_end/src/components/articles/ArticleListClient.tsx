@@ -10,6 +10,7 @@ import { Article, Category } from '@/types'
 interface ArticleListClientProps {
   articles: Article[]
   total: number
+  allArticlesCount?: number
   currentPage: number
   pageSize: number
   currentCategory: string
@@ -24,6 +25,7 @@ type SortOption = 'latest' | 'views' | 'likes'
 export default function ArticleListClient({
   articles = [],
   total = 0,
+  allArticlesCount,
   currentPage = 1,
   pageSize = 9,
   currentCategory = 'all',
@@ -36,9 +38,10 @@ export default function ArticleListClient({
   const [isPending, startTransition] = useTransition()
   const [search, setSearch] = useState<string>(currentKeyword)
   const [sortBy, setSortBy] = useState<SortOption>(currentSortBy)
+  const resolvedAllCount = allArticlesCount ?? total
 
   const categoryList: Category[] = categories && categories.length > 0
-    ? [{ key: 'all', label: '全部文章', icon: 'Sparkles', count: total }, ...categories.filter(c => c.key !== 'all')]
+    ? [{ key: 'all', label: '全部文章', icon: 'Sparkles', count: resolvedAllCount }, ...categories.filter(c => c.key !== 'all')]
     : CATEGORIES
 
   // 同步外部 keyword 与 sortBy 变化
@@ -126,14 +129,14 @@ export default function ArticleListClient({
           {/* 分类标签组 */}
           <div className="flex flex-wrap items-center gap-1.5">
             {categoryList.map((cat) => {
-              const isActive = (cat.key === 'all' && currentCategory === 'all') || currentCategory === cat.key
-              const count = cat.count || categoryCounts[cat.key] || (cat.key === 'all' ? total : 0)
+              const isCurrentCat = (cat.key === 'all' && currentCategory === 'all') || currentCategory === cat.key
+              const count = cat.key === 'all' ? resolvedAllCount : (cat.count ?? categoryCounts[cat.key] ?? 0)
               return (
                 <button
                   key={cat.key}
                   onClick={() => handleCategoryChange(cat.key)}
                   className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all cursor-pointer flex items-center gap-1.5 ${
-                    isActive
+                    isCurrentCat
                       ? 'bg-theme-primary text-white shadow-xs border border-theme-primary'
                       : 'bg-theme-surface-hover/80 text-slate-700 dark:text-slate-300 hover:text-theme-primary border border-theme-border/50 hover:border-theme-primary'
                   }`}
@@ -141,7 +144,7 @@ export default function ArticleListClient({
                   <span>{cat.label}</span>
                   <span
                     className={`text-[10px] font-mono px-1.5 py-0.5 rounded-md ${
-                      isActive
+                      isCurrentCat
                         ? 'bg-white/20 text-white'
                         : 'bg-theme-border/50 text-slate-600 dark:text-slate-300'
                     }`}

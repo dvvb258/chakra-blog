@@ -1,7 +1,8 @@
 import React, { Suspense } from 'react'
 import type { Metadata } from 'next'
-import { getArticles, getCategories } from '@/lib/api'
+import { getArticles, getCategories, isValidSnowflakeId } from '@/lib/api'
 import { buildCanonicalUrl, buildSiteAlternates, getSiteConfig } from '@/lib/site-config'
+import { parsePositiveInt } from '@/lib/url-safety'
 import ArticleListClient from '@/components/articles/ArticleListClient'
 import TacticalLoader from '@/components/loading/TacticalLoader'
 import { BookOpen } from 'lucide-react'
@@ -49,16 +50,21 @@ async function ArticlesContentAsync({
   }>
 }) {
   const resolvedParams = await searchParams
-  const currentCategory = resolvedParams.category || 'all'
-  const currentKeyword = resolvedParams.keyword || ''
-  const currentPage = Math.max(1, Number(resolvedParams.page) || 1)
+  const rawCategory = resolvedParams.category?.trim()
+  const currentCategory =
+    rawCategory && rawCategory !== 'all' && isValidSnowflakeId(rawCategory)
+      ? rawCategory
+      : 'all'
+  const currentKeyword = resolvedParams.keyword?.trim() || ''
+  const currentPage = parsePositiveInt(resolvedParams.page, 1)
   const rawSort = resolvedParams.sortBy?.toLowerCase()
   const currentSortBy: 'latest' | 'views' | 'likes' =
     rawSort === 'views' ? 'views' : rawSort === 'likes' ? 'likes' : 'latest'
   const pageSize = 9
+  const isFiltered = currentCategory !== 'all' || Boolean(currentKeyword)
 
-  // 并行请求：当前筛选条件下的真实文章列表，以及全部分类列表与统计
-  const [articlesRes, categories] = await Promise.all([
+  // 并行请求：当前筛选条件下的真实文章列表、全部分类统计，以及筛选时的全站文章总数
+  const [articlesRes, categories, allArticlesRes] = await Promise.all([
     getArticles({
       category: currentCategory === 'all' ? undefined : currentCategory,
       keyword: currentKeyword || undefined,
@@ -67,12 +73,16 @@ async function ArticlesContentAsync({
       sortBy: currentSortBy,
     }),
     getCategories(),
+    isFiltered ? getArticles({ page: 1, pageSize: 1 }) : Promise.resolve(null),
   ])
+
+  const allArticlesCount = allArticlesRes ? allArticlesRes.total : articlesRes.total
 
   return (
     <ArticleListClient
       articles={articlesRes.items}
       total={articlesRes.total}
+      allArticlesCount={allArticlesCount}
       currentPage={currentPage}
       pageSize={pageSize}
       currentCategory={currentCategory}

@@ -16,6 +16,18 @@ export function normalizeSnowflakeId(id: string | number | null | undefined): st
 }
 
 /**
+ * 解析路由查询参数中的正整数页码（拦截小数、负数、NaN 等非法值，防止透传触发后端 400）
+ */
+export function parsePositiveInt(value: string | string[] | null | undefined, fallback = 1): number {
+  const raw = Array.isArray(value) ? value[0] : value
+  if (typeof raw !== 'string') return fallback
+  const trimmed = raw.trim()
+  if (!/^\d+$/.test(trimmed)) return fallback
+  const parsed = Number.parseInt(trimmed, 10)
+  return Number.isSafeInteger(parsed) && parsed >= 1 ? parsed : fallback
+}
+
+/**
  * 判断是否为外部 HTTP(S) 图片或资源链接
  */
 export function isExternalUrl(url?: string | null): boolean {
