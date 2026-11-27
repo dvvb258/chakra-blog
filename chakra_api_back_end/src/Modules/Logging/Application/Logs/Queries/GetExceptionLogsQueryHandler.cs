@@ -3,6 +3,7 @@ using Logging.Application.Common;
 using Logging.Application.Logs.DTOs;
 using SharedKernel.Application;
 using SharedKernel.Application.CQRS;
+using SharedKernel.Common;
 
 namespace Logging.Application.Logs.Queries;
 
@@ -70,8 +71,8 @@ public sealed class GetExceptionLogsQueryHandler : IQueryHandler<GetExceptionLog
         {
             Keyword = $"%{request.Keyword?.Trim()}%",
             TraceId = $"%{request.TraceId?.Trim()}%",
-            request.StartDate,
-            request.EndDate,
+            StartDate = TimeZoneHelper.NormalizeToUtc(request.StartDate),
+            EndDate = TimeZoneHelper.NormalizeToUtc(request.EndDate),
             Offset = (request.PageIndex - 1) * request.PageSize,
             PageSize = request.PageSize,
         };

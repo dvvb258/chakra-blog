@@ -32,4 +32,26 @@ public static class TimeZoneHelper
 
         return TimeZoneInfo.ConvertTimeFromUtc(utc, AppTimeZone);
     }
+
+    /// <summary>
+    /// 将外部传入的 DateTime（Utc / Local / Unspecified）规范化为 DateTimeKind.Utc，避免 Npgsql 写入 timestamptz 参数时抛 ArgumentException
+    /// </summary>
+    /// <param name="dateTime">原始时间（Unspecified 按应用业务基准时区视为北京时间）</param>
+    /// <returns>Utc 时间</returns>
+    public static DateTime NormalizeToUtc(DateTime dateTime) => dateTime.Kind switch
+    {
+        DateTimeKind.Utc => dateTime,
+        DateTimeKind.Local => dateTime.ToUniversalTime(),
+        _ => TimeZoneInfo.ConvertTimeToUtc(
+            DateTime.SpecifyKind(dateTime, DateTimeKind.Unspecified),
+            AppTimeZone),
+    };
+
+    /// <summary>
+    /// 将可空 DateTime 规范化为 DateTimeKind.Utc
+    /// </summary>
+    /// <param name="dateTime">可空原始时间</param>
+    /// <returns>可空 Utc 时间</returns>
+    public static DateTime? NormalizeToUtc(DateTime? dateTime) =>
+        dateTime.HasValue ? NormalizeToUtc(dateTime.Value) : null;
 }
