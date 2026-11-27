@@ -68,7 +68,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
         locale: 'zh_CN',
         siteName: config.siteName,
         url: canonicalUrl,
-        publishedTime: article.createdAt,
+        publishedTime: article.publishedAt || article.createdAt,
         authors: [article.author || config.name],
         images: [{ url: resolveCoverImage(article.coverImage) }],
       },
@@ -162,7 +162,7 @@ async function ArticleMainContentAsync({ id }: { id: string }) {
       '@id': canonicalUrl,
     },
     image: resolveCoverImage(article.coverImage),
-    datePublished: article.createdAt,
+    datePublished: article.publishedAt || article.createdAt,
     author: {
       '@type': 'Person',
       name: article.author || config.name,

@@ -172,6 +172,7 @@ export function normalizeArticle(item: RawArticleData): Article {
 
   const readMinutes = toSafeNonNegativeInt(item.readingTime, 0)
   const formattedReadTime = readMinutes > 0 ? `${readMinutes} 分钟` : '3 分钟'
+  const rawCreatedAt = typeof item.createdAt === 'string' ? item.createdAt.trim() : ''
 
   return {
     ...item,
@@ -189,7 +190,8 @@ export function normalizeArticle(item: RawArticleData): Article {
     views: toSafeNonNegativeInt(item.views, 0),
     likes: toSafeNonNegativeInt(item.likes, 0),
     pinned: Boolean(item.pinned || item.isPinned || false),
-    createdAt: typeof item.createdAt === 'string' ? item.createdAt.split('T')[0] : '',
+    createdAt: rawCreatedAt ? rawCreatedAt.split('T')[0] : '',
+    publishedAt: rawCreatedAt || undefined,
     seriesId: item.seriesId || null,
   }
 }
@@ -402,7 +404,7 @@ export async function getAllArticlesForSitemap(): Promise<{ id: string; updatedA
   const items = await fetchAllPages(page => getArticles({ page, pageSize: 100 }))
   return items.map(article => ({
     id: article.id,
-    updatedAt: article.updatedAt || article.createdAt,
+    updatedAt: article.updatedAt || article.publishedAt || article.createdAt,
   }))
 }
 

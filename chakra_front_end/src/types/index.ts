@@ -20,6 +20,8 @@ export interface Article {
   /** 置顶徽章状态（预留展示字段，支持后端 is_pinned / pinned 映射） */
   pinned?: boolean
   createdAt: string
+  /** 保留后端完整 ISO 发布时间戳，供 RSS / OpenGraph / JSON-LD 使用 */
+  publishedAt?: string
   updatedAt?: string
   seriesId?: string | number | null
 }
