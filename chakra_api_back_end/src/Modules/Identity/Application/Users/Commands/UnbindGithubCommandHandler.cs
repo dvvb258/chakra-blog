@@ -1,3 +1,5 @@
+using Identity.Application.Common;
+using Identity.Application.Common.Interfaces;
 using Identity.Application.Users.DTOs;
 using Identity.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
@@ -12,10 +14,19 @@ namespace Identity.Application.Users.Commands;
 public sealed class UnbindGithubCommandHandler : ICommandHandler<UnbindGithubCommand, CurrentUserDto>
 {
     private readonly IdentityDbContext _dbContext;
+    private readonly IIdentityReadStore _readStore;
 
-    public UnbindGithubCommandHandler(IdentityDbContext dbContext)
+    /// <summary>
+    /// Initializes a new instance of the <see cref="UnbindGithubCommandHandler"/> class.
+    /// </summary>
+    /// <param name="dbContext">身份认证数据库上下文</param>
+    /// <param name="readStore">Identity 读模型存储</param>
+    public UnbindGithubCommandHandler(
+        IdentityDbContext dbContext,
+        IIdentityReadStore readStore)
     {
         _dbContext = dbContext;
+        _readStore = readStore;
     }
 
     public async Task<CurrentUserDto> Handle(UnbindGithubCommand command, CancellationToken cancellationToken)
@@ -36,6 +47,8 @@ public sealed class UnbindGithubCommandHandler : ICommandHandler<UnbindGithubCom
         user.UnbindGithub();
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        return CurrentUserDto.FromUser(user);
+        var (menus, permissions) = await _readStore.GetUserMenusAndPermissionsAsync(user.Role, cancellationToken);
+
+        return CurrentUserDto.FromUser(user, menus, permissions);
     }
 }
