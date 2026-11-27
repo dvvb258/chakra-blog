@@ -21,73 +21,72 @@ export default function GlobalSearchModal({ isOpen, onClose }: GlobalSearchModal
 
   const inputRef = useRef<HTMLInputElement>(null)
   const resultsContainerRef = useRef<HTMLDivElement>(null)
+  const searchSeqRef = useRef<number>(0)
 
-  // 聚焦输入框与锁定背景滚动
+  // 打开时聚焦输入框与锁定背景滚动；关闭时复位检索状态
   useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = 'hidden'
-      setTimeout(() => inputRef.current?.focus(), 50)
-      // 打开时若无搜索词，默认加载最新文章作为推荐
-      setLoading(true)
-      getArticles({ pageSize: 5, sortBy: 'latest' })
-        .then((res) => {
-          setResults(res.items || [])
-          setSelectedIndex(0)
-        })
-        .catch(() => {
-          setResults([])
-        })
-        .finally(() => {
-          setLoading(false)
-        })
-    } else {
+    if (!isOpen) {
+      searchSeqRef.current++
       document.body.style.overflow = ''
       setQuery('')
       setResults([])
       setSelectedIndex(0)
+      setLoading(false)
+      return
     }
+
+    document.body.style.overflow = 'hidden'
+    const focusTimer = setTimeout(() => inputRef.current?.focus(), 50)
     return () => {
+      clearTimeout(focusTimer)
       document.body.style.overflow = ''
     }
   }, [isOpen])
 
-  // 防抖搜索
+  // 统一检索与防抖效应：仅在打开时执行一次默认推荐或防抖关键词检索，并用序号与取消标记防止并发响应乱序覆盖
   useEffect(() => {
     if (!isOpen) return
+
+    let cancelled = false
     const trimmed = query.trim()
-    if (!trimmed) {
-      // 恢复为最新推荐
-      setLoading(true)
-      getArticles({ pageSize: 5, sortBy: 'latest' })
+    const seq = ++searchSeqRef.current
+    setLoading(true)
+
+    const isStale = () => cancelled || searchSeqRef.current !== seq
+
+    const runSearch = () => {
+      const request = trimmed
+        ? getArticles({ keyword: trimmed, pageSize: 8 })
+        : getArticles({ pageSize: 5, sortBy: 'latest' })
+
+      request
         .then((res) => {
+          if (isStale()) return
           setResults(res.items || [])
           setSelectedIndex(0)
         })
         .catch(() => {
+          if (isStale()) return
           setResults([])
         })
         .finally(() => {
+          if (isStale()) return
           setLoading(false)
         })
-      return
     }
 
-    setLoading(true)
-    const timer = setTimeout(() => {
-      getArticles({ keyword: trimmed, pageSize: 8 })
-        .then((res) => {
-          setResults(res.items || [])
-          setSelectedIndex(0)
-        })
-        .catch(() => {
-          setResults([])
-        })
-        .finally(() => {
-          setLoading(false)
-        })
-    }, 250)
+    if (!trimmed) {
+      runSearch()
+      return () => {
+        cancelled = true
+      }
+    }
 
-    return () => clearTimeout(timer)
+    const timer = setTimeout(runSearch, 250)
+    return () => {
+      cancelled = true
+      clearTimeout(timer)
+    }
   }, [query, isOpen])
 
   const navigateToArticle = useCallback(

@@ -18,22 +18,36 @@ function RouteLoadingIndicatorInner() {
   const [progress, setProgress] = useState(0)
   const [isCompleted, setIsCompleted] = useState(false)
 
-  const timerRef = useRef<NodeJS.Timeout | null>(null)
-  const safetyTimeoutRef = useRef<NodeJS.Timeout | null>(null)
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const safetyTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const completeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const isLoadingRef = useRef<boolean>(false)
 
   // 清除定时器
   const clearTimers = useCallback(() => {
-    if (timerRef.current) clearInterval(timerRef.current)
-    if (safetyTimeoutRef.current) clearTimeout(safetyTimeoutRef.current)
+    if (timerRef.current) {
+      clearInterval(timerRef.current)
+      timerRef.current = null
+    }
+    if (safetyTimeoutRef.current) {
+      clearTimeout(safetyTimeoutRef.current)
+      safetyTimeoutRef.current = null
+    }
+    if (completeTimerRef.current) {
+      clearTimeout(completeTimerRef.current)
+      completeTimerRef.current = null
+    }
   }, [])
 
   // 完成加载
   const completeLoading = useCallback(() => {
     clearTimers()
+    isLoadingRef.current = false
     setIsCompleted(true)
     setProgress(100)
 
-    setTimeout(() => {
+    completeTimerRef.current = setTimeout(() => {
+      completeTimerRef.current = null
       setIsLoading(false)
       setIsCompleted(false)
       setProgress(0)
@@ -43,6 +57,7 @@ function RouteLoadingIndicatorInner() {
   // 开始加载
   const startLoading = useCallback(() => {
     clearTimers()
+    isLoadingRef.current = true
     setIsCompleted(false)
     setIsLoading(true)
     setProgress(20)
@@ -65,12 +80,12 @@ function RouteLoadingIndicatorInner() {
     }, 8000)
   }, [clearTimers, completeLoading])
 
-  // 监听路由变更以完成加载
+  // 监听路由变更以完成加载（切勿将 isLoading 放入依赖数组，否则 startLoading 刚置 true 就会立刻触发 completeLoading）
   useEffect(() => {
-    if (isLoading) {
+    if (isLoadingRef.current) {
       completeLoading()
     }
-  }, [pathname, searchParams, completeLoading, isLoading])
+  }, [pathname, searchParams, completeLoading])
 
   // 全局拦截页面内部导航跳转
   useEffect(() => {
