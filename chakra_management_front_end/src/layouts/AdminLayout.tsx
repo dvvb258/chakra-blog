@@ -28,6 +28,7 @@ import {
 import { useAuthStore } from '@/stores/authStore'
 import { brand, getFrontUrl } from '@/config/brand'
 import { RoleCodes } from '@/constants/roles'
+import { isAdminRole } from '@/utils/permission'
 import styles from './AdminLayout.module.css'
 
 const { Header, Sider, Content } = Layout
@@ -86,7 +87,7 @@ export default function AdminLayout() {
   const location = useLocation()
   const { user, logout } = useAuthStore()
 
-  const isAdmin = user?.role === RoleCodes.Admin
+  const isAdmin = isAdminRole(user?.role)
 
   // 根据用户角色权限动态过滤侧边栏菜单（Admin 天然全量，普通角色根据动态分配的 menus 严格过滤）
   const currentMenuItems = menuItems.filter((item) => {

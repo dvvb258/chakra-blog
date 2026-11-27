@@ -1,4 +1,29 @@
 import { SYSTEM_MENU_ORDER } from '@/constants/menus'
+import { RoleCodes } from '@/constants/roles'
+
+/**
+ * 判断角色代号是否为超级管理员（忽略大小写与首尾空白）
+ */
+export function isAdminRole(role?: string | null): boolean {
+  return role?.trim().toLowerCase() === RoleCodes.Admin.toLowerCase()
+}
+
+/**
+ * 判断当前登录用户是否为文章创建者（无归属或 ID 为 '0' 的系统文章不会误判为本人所有）
+ */
+export function isArticleOwner(
+  ownerId?: string | number | null,
+  currentUserId?: string | number | null,
+): boolean {
+  if (ownerId == null || currentUserId == null) {
+    return false
+  }
+  const normalizedOwnerId = String(ownerId).trim()
+  if (!normalizedOwnerId || normalizedOwnerId === '0') {
+    return false
+  }
+  return normalizedOwnerId === String(currentUserId).trim()
+}
 
 /**
  * 获取当前登录用户在系统菜单序列中能够访问的【第一个菜单】

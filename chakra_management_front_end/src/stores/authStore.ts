@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { UserDto } from '@/types'
 import * as authApi from '@/api/auth'
-import { setClientToken } from '@/api/client'
+import { registerAuthCallbacks, setClientToken } from '@/api/client'
 
 interface AuthState {
   user: UserDto | null
@@ -10,6 +10,7 @@ interface AuthState {
   isAuthenticated: boolean
   initialized: boolean
   loading: boolean
+  sessionError: string | null
 
   /** 账号密码登录 */
   login: (account: string, password: string) => Promise<void>
@@ -30,9 +31,10 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   isAuthenticated: !!localStorage.getItem('accessToken'),
   initialized: false,
   loading: false,
+  sessionError: null,
 
   login: async (account, password) => {
-    set({ loading: true })
+    set({ loading: true, sessionError: null })
     try {
       const data = await authApi.login({ account, password })
       localStorage.setItem('accessToken', data.accessToken)
@@ -46,6 +48,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         accessToken: data.accessToken,
         refreshToken: data.refreshToken,
         isAuthenticated: true,
+        sessionError: null,
       })
     } finally {
       set({ loading: false })
@@ -53,7 +56,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   githubLogin: async (code, state) => {
-    set({ loading: true })
+    set({ loading: true, sessionError: null })
     try {
       const data = await authApi.githubLogin({ code, state })
       localStorage.setItem('accessToken', data.accessToken)
@@ -67,6 +70,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         accessToken: data.accessToken,
         refreshToken: data.refreshToken,
         isAuthenticated: true,
+        sessionError: null,
       })
     } finally {
       set({ loading: false })
@@ -74,7 +78,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
   },
 
   logout: async () => {
-    const rfToken = get().refreshToken || localStorage.getItem('refreshToken')
+    // 优先读取 localStorage 最新令牌，确保 401 无感轮换后注销撤销的是最新有效 RefreshToken
+    const rfToken = localStorage.getItem('refreshToken') || get().refreshToken
     try {
       if (rfToken) {
         await authApi.revokeToken(rfToken)
@@ -92,6 +97,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         accessToken: null,
         refreshToken: null,
         isAuthenticated: false,
+        sessionError: null,
       })
     }
   },
@@ -128,12 +134,23 @@ export const useAuthStore = create<AuthState>((set, get) => ({
         isAuthenticated: true,
         accessToken: localStorage.getItem('accessToken'),
         refreshToken: localStorage.getItem('refreshToken'),
+        sessionError: null,
       })
-    } catch {
+    } catch (err) {
       // 若获取失败且本地无 token 说明拦截器已将其注销
       if (!localStorage.getItem('accessToken')) {
         setClientToken(null)
-        set({ user: null, isAuthenticated: false })
+        set({
+          user: null,
+          accessToken: null,
+          refreshToken: null,
+          isAuthenticated: false,
+          sessionError: null,
+        })
+      } else {
+        set({
+          sessionError: err instanceof Error ? err.message : '会话信息加载失败，请重试或重新登录',
+        })
       }
     } finally {
       set({ initialized: true })
@@ -145,3 +162,22 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ user })
   },
 }))
+
+registerAuthCallbacks({
+  onTokenRefreshed: ({ accessToken, refreshToken }) => {
+    useAuthStore.setState({
+      accessToken,
+      refreshToken,
+      isAuthenticated: true,
+    })
+  },
+  onSessionCleared: () => {
+    useAuthStore.setState({
+      user: null,
+      accessToken: null,
+      refreshToken: null,
+      isAuthenticated: false,
+      sessionError: null,
+    })
+  },
+})

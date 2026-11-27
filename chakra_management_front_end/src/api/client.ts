@@ -78,11 +78,29 @@ function onRefreshFailed(error: Error) {
   subscribers.forEach(({ reject }) => reject(error))
 }
 
+type TokenRefreshedListener = (tokens: { accessToken: string; refreshToken: string }) => void
+type SessionClearedListener = () => void
+
+let onTokenRefreshedListener: TokenRefreshedListener | null = null
+let onSessionClearedListener: SessionClearedListener | null = null
+
+/**
+ * 注册会话令牌联动回调，使 Axios 刷新与注销动作同步更新前端 Zustand 认证状态
+ */
+export function registerAuthCallbacks(callbacks: {
+  onTokenRefreshed?: TokenRefreshedListener
+  onSessionCleared?: SessionClearedListener
+}) {
+  onTokenRefreshedListener = callbacks.onTokenRefreshed ?? null
+  onSessionClearedListener = callbacks.onSessionCleared ?? null
+}
+
 function clearSessionAndRedirect() {
   setClientToken(null)
   localStorage.removeItem('accessToken')
   localStorage.removeItem('refreshToken')
   localStorage.removeItem('user')
+  onSessionClearedListener?.()
   if (window.location.pathname !== '/login') {
     window.location.href = '/login'
   }
@@ -148,9 +166,14 @@ client.interceptors.response.use(
 
         if (res.data?.code === 200 && res.data.data?.accessToken) {
           const { accessToken: newAccessToken, refreshToken: newRefreshToken } = res.data.data
+          const resolvedRefreshToken = newRefreshToken || refreshToken
           localStorage.setItem('accessToken', newAccessToken)
-          localStorage.setItem('refreshToken', newRefreshToken)
+          localStorage.setItem('refreshToken', resolvedRefreshToken)
           setClientToken(newAccessToken)
+          onTokenRefreshedListener?.({
+            accessToken: newAccessToken,
+            refreshToken: resolvedRefreshToken,
+          })
 
           if (originalRequest.headers && typeof originalRequest.headers.set === 'function') {
             originalRequest.headers.set('Authorization', `Bearer ${newAccessToken}`)

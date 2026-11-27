@@ -5,14 +5,14 @@ import { UserOutlined, LockOutlined, GithubOutlined, ThunderboltOutlined } from 
 import { useAuthStore } from '@/stores/authStore'
 import { getGitHubAuthorizeUrl, bindGithub } from '@/api/auth'
 import { getPublicSystemConfig } from '@/api/system'
-import { getFirstAuthorizedRoute } from '@/utils/permission'
+import { getFirstAuthorizedRoute, isAdminRole } from '@/utils/permission'
 import styles from './Login.module.css'
 import { brand } from '@/config/brand'
 
 export default function Login() {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
-  const { login, githubLogin, setUser, loading, isAuthenticated } = useAuthStore()
+  const { login, githubLogin, setUser, loading, isAuthenticated, user } = useAuthStore()
   const { message } = App.useApp()
   const [githubLoading, setGithubLoading] = useState(false)
   const [githubEnabled, setGithubEnabled] = useState(false)
@@ -30,14 +30,30 @@ export default function Login() {
       })
   }, [])
 
-  // 已登录用户直接重定向至后台首页（若正处于 GitHub 账号绑定回调则不拦截）
+  // 已登录且拥有至少一个可用菜单时才自动进入后台；无授权菜单或异常会话停留在本页，避免重定向死循环
   useEffect(() => {
     const code = searchParams.get('code')
+    const error = searchParams.get('error')
     const action = sessionStorage.getItem('github_action')
-    if (isAuthenticated && !(code && action === 'bind')) {
-      navigate('/', { replace: true })
+
+    // 若携带不到 code 回到 /login（如用户主动取消 GitHub OAuth 授权），清理残留绑定动作与 CSRF state
+    if (!code && action) {
+      sessionStorage.removeItem('github_action')
+      sessionStorage.removeItem('github_oauth_state')
+      if (error) {
+        setAuthError('已取消 GitHub 授权，若需绑定账号请返回个人中心重新发起')
+      }
     }
-  }, [isAuthenticated, navigate, searchParams])
+
+    const isBindCallback = Boolean(code && action === 'bind')
+    const authorizedRoute = user
+      ? getFirstAuthorizedRoute(user.menus, isAdminRole(user.role))
+      : '/login'
+
+    if (isAuthenticated && user && authorizedRoute !== '/login' && !isBindCallback) {
+      navigate(authorizedRoute, { replace: true })
+    }
+  }, [isAuthenticated, user, navigate, searchParams])
 
   // 处理 GitHub OAuth 回调授权码
   const handleGitHubCallback = useCallback(async () => {
@@ -83,7 +99,8 @@ export default function Login() {
     try {
       await githubLogin(code, state)
       const currentUser = useAuthStore.getState().user
-      const targetRoute = getFirstAuthorizedRoute(currentUser?.menus, currentUser?.role === 'Admin')
+      const firstRoute = getFirstAuthorizedRoute(currentUser?.menus, isAdminRole(currentUser?.role))
+      const targetRoute = firstRoute === '/login' ? '/' : firstRoute
       message.success('GitHub 身份认证成功，欢迎进入控制台')
       navigate(targetRoute, { replace: true })
     } catch (err) {
@@ -105,7 +122,8 @@ export default function Login() {
     try {
       await login(values.account, values.password)
       const currentUser = useAuthStore.getState().user
-      const targetRoute = getFirstAuthorizedRoute(currentUser?.menus, currentUser?.role === 'Admin')
+      const firstRoute = getFirstAuthorizedRoute(currentUser?.menus, isAdminRole(currentUser?.role))
+      const targetRoute = firstRoute === '/login' ? '/' : firstRoute
       message.success('登录成功')
       navigate(targetRoute, { replace: true })
     } catch (err) {

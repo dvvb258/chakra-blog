@@ -5,6 +5,7 @@ import zhCN from 'antd/locale/zh_CN'
 import { useAuthStore } from '@/stores/authStore'
 import AuthGuard from '@/components/AuthGuard'
 import AdminLayout from '@/layouts/AdminLayout'
+import { PERMISSIONS } from '@/constants/permissions'
 import { getPublicSiteSettings } from '@/api/settings'
 import { setFrontUrl } from '@/config/brand'
 
@@ -72,8 +73,29 @@ function AppRoutes() {
               </AuthGuard>
             }
           />
-          <Route path="/articles/create" element={<ArticleCreate />} />
-          <Route path="/articles/:id/edit" element={<ArticleEdit />} />
+          <Route
+            path="/articles/create"
+            element={
+              <AuthGuard path="/articles" requiredPermissions={[PERMISSIONS.ARTICLE_CREATE]}>
+                <ArticleCreate />
+              </AuthGuard>
+            }
+          />
+          <Route
+            path="/articles/:id/edit"
+            element={
+              <AuthGuard
+                path="/articles"
+                requiredAnyPermissions={[
+                  PERMISSIONS.ARTICLE_EDIT,
+                  PERMISSIONS.ARTICLE_VIEW,
+                  PERMISSIONS.ARTICLE_APPROVE,
+                ]}
+              >
+                <ArticleEdit />
+              </AuthGuard>
+            }
+          />
           <Route
             path="/categories"
             element={
