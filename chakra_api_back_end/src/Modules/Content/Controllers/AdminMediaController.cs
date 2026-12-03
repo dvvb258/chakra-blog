@@ -21,7 +21,8 @@ namespace Content.Controllers;
     Permissions.ArticleEdit,
     Permissions.SeriesCreate,
     Permissions.SeriesEdit,
-    Permissions.SettingsManage)]
+    Permissions.SettingsManage,
+    Permissions.UserManage)]
 [Route("api/admin/media")]
 public class AdminMediaController : BaseApiController
 {

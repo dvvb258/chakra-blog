@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS categories (
 );
 
 CREATE INDEX IF NOT EXISTS ix_categories_sort ON categories (sort);
+CREATE UNIQUE INDEX IF NOT EXISTS ix_categories_name ON categories (lower(name)) WHERE is_del = FALSE;
 
 -- 3. 文章表 (articles)
 CREATE TABLE IF NOT EXISTS articles (
@@ -81,6 +82,7 @@ CREATE INDEX IF NOT EXISTS ix_articles_status ON articles (status);
 CREATE INDEX IF NOT EXISTS ix_articles_is_pinned ON articles (is_pinned);
 CREATE INDEX IF NOT EXISTS ix_articles_pinned_created_at ON articles (is_pinned DESC, created_at DESC);
 CREATE INDEX IF NOT EXISTS ix_articles_created_by_user_id ON articles (created_by_user_id);
+CREATE INDEX IF NOT EXISTS ix_articles_tags_gin ON articles USING GIN (tags);
 CREATE UNIQUE INDEX IF NOT EXISTS ix_articles_source_link ON articles (source_link) WHERE source_link IS NOT NULL;
 
 -- 4. 文章点赞关系表 (article_likes)

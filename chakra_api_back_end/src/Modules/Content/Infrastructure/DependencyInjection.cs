@@ -106,7 +106,7 @@ public static class DependencyInjection
         var storageProvider = configuration["Storage:Provider"] ?? "Local";
         if (storageProvider.Equals("S3", StringComparison.OrdinalIgnoreCase))
         {
-            services.AddScoped<IStorageService, S3StorageService>();
+            services.AddSingleton<IStorageService, S3StorageService>();
         }
         else
         {
@@ -143,9 +143,13 @@ public static class DependencyInjection
             new ApiKeyCredential(apiKey),
             new OpenAIClientOptions { Endpoint = validUri }));
 
+        var modelName = string.IsNullOrWhiteSpace(aiSettings?.ModelName)
+            ? "gpt-4o-mini"
+            : aiSettings.ModelName.Trim();
+
         services.AddChatClient(sp =>
             sp.GetRequiredService<OpenAIClient>()
-              .GetChatClient(aiSettings?.ModelName ?? "gpt-4o-mini")
+              .GetChatClient(modelName)
               .AsIChatClient());
 
         return services;

@@ -34,14 +34,22 @@ public sealed class DeleteRoleCommandHandler : ICommandHandler<DeleteRoleCommand
             throw new BusinessException($"系统内置保留角色 [{role.Name}] 受核心安全保护，不可删除", 400);
         }
 
-        // 2. 检查是否仍有用户正在使用该角色
+        // 2. 检查是否仍有用户正在使用该角色（大小写不敏感匹配）
+        var normalizedRoleCode = role.Code.ToLowerInvariant();
         var hasUsers = await _dbContext.Users
-            .AnyAsync(u => u.Role == role.Code && !u.IsDeleted, cancellationToken);
+            .AnyAsync(u => u.Role.ToLower() == normalizedRoleCode && !u.IsDeleted, cancellationToken);
 
         if (hasUsers)
         {
             throw new BusinessException($"角色 [{role.Name}] 仍被系统中的用户使用，请先将对应用户的角色调整后再尝试删除", 400);
         }
+
+        // 清理该角色的菜单关联记录，避免产生孤立映射
+        var relatedRoleMenus = await _dbContext.RoleMenus
+            .IgnoreQueryFilters()
+            .Where(rm => rm.RoleId == role.Id)
+            .ToListAsync(cancellationToken);
+        _dbContext.RoleMenus.RemoveRange(relatedRoleMenus);
 
         role.MarkAsDeleted();
         await _dbContext.SaveChangesAsync(cancellationToken);

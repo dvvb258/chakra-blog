@@ -73,5 +73,6 @@ public class Series : Entity, IAggregateRoot
         Description = description;
         CoverUrl = coverUrl;
         Theme = theme;
+        SetUpdatedAt();
     }
 }

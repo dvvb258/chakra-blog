@@ -69,10 +69,10 @@ public sealed class GetUsersQueryHandler : IQueryHandler<GetUsersQuery, PagedRes
 
         var parameters = new
         {
-            Keyword = $"%{request.Keyword}%",
+            Keyword = $"%{request.Keyword?.Trim()}%",
             Role = request.Role?.Trim(),
             IsActive = request.IsActive,
-            Offset = (request.PageIndex - 1) * request.PageSize,
+            Offset = PaginationHelper.CalculateOffset(request.PageIndex, request.PageSize),
             PageSize = request.PageSize,
         };
 

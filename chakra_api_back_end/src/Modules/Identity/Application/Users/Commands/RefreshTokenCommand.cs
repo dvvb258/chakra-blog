@@ -1,4 +1,5 @@
 using Identity.Application.Users.DTOs;
+using SharedKernel.Application.Attributes;
 using SharedKernel.Application.CQRS;
 
 namespace Identity.Application.Users.Commands;
@@ -8,6 +9,7 @@ namespace Identity.Application.Users.Commands;
 /// </summary>
 /// <param name="RefreshToken">当前拥有的刷新令牌</param>
 /// <param name="IpAddress">客户端IP</param>
+[SkipAuditLog]
 public sealed record RefreshTokenCommand(
     string RefreshToken,
     string? IpAddress = null) : ICommand<AuthTokenDto>;

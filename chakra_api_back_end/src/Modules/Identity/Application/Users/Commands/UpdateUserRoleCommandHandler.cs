@@ -33,18 +33,24 @@ public sealed class UpdateUserRoleCommandHandler : ICommandHandler<UpdateUserRol
             throw new NotFoundException("User", command.UserId);
         }
 
-        if (user.Username == "admin" && command.Role != RoleNames.Admin)
+        // 1. 校验目标角色在系统角色表中是否存在且未软删除（大小写不敏感匹配，写入规范 Code）
+        var targetRoleInput = command.Role.Trim();
+        var roleEntity = await _dbContext.Roles
+            .AsNoTracking()
+            .FirstOrDefaultAsync(r => r.Code.ToLower() == targetRoleInput.ToLower() && !r.IsDeleted, cancellationToken);
+
+        if (roleEntity == null)
         {
-            throw new BusinessException("系统默认超级管理员账号角色不可修改", 400);
+            throw new BusinessException($"目标角色 [{targetRoleInput}] 不存在", 400);
         }
 
-        var targetRole = command.Role.Trim();
-        if (targetRole != RoleNames.Admin && targetRole != RoleNames.Editor)
+        // 2. 防死锁保护：默认超级管理员账号的系统管理员角色不可被降级
+        if (user.Username == "admin" && !string.Equals(roleEntity.Code, RoleNames.Admin, StringComparison.OrdinalIgnoreCase))
         {
-            throw new BusinessException($"目标角色非法，仅支持 {RoleNames.Admin} 或 {RoleNames.Editor}", 400);
+            throw new BusinessException("默认超级管理员账号的系统管理员身份不可变更", 403);
         }
 
-        user.UpdateRole(targetRole);
+        user.UpdateRole(roleEntity.Code);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
 }

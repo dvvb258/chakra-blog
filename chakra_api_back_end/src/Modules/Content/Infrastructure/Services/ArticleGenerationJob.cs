@@ -42,6 +42,12 @@ public class ArticleGenerationJob(
 
         if (redis != null)
         {
+            if (!redis.IsConnected)
+            {
+                logger.LogWarning("Redis 当前未连接，跳过本次分布式 AI 文章生成任务。");
+                return;
+            }
+
             await ExecuteWithRedisLockAsync(redis, cancellationToken);
         }
         else
@@ -111,9 +117,10 @@ public class ArticleGenerationJob(
                 return;
             }
 
-            // 3. 只有成功生成并入库后，才原子递增今日成功配额
+            // 3. 只有成功生成并入库后，才原子递增今日成功配额（若 key 缺失过期时间则补齐，防永久锁死）
             var slot = await db.StringIncrementAsync(countKey);
-            if (slot == 1)
+            var currentTtl = await db.KeyTimeToLiveAsync(countKey);
+            if (slot == 1 || currentTtl is null)
             {
                 var midnight = TimeZoneInfo.ConvertTimeToUtc(localNow.Date.AddDays(1), TimeZoneHelper.AppTimeZone);
                 await db.KeyExpireAsync(countKey, midnight);
@@ -163,19 +170,6 @@ public class ArticleGenerationJob(
 
     private async Task ExecuteWithLocalLockAsync(CancellationToken cancellationToken)
     {
-        var localNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TimeZoneHelper.AppTimeZone);
-        if (_localCountDate.Date != localNow.Date)
-        {
-            _localCountDate = localNow.Date;
-            _localTodayCount = 0;
-        }
-
-        if (_localTodayCount >= 2)
-        {
-            logger.LogInformation("单机模式下今日已生成达上限（2 篇），跳过本次执行。");
-            return;
-        }
-
         var acquired = await LocalLock.WaitAsync(TimeSpan.Zero, cancellationToken);
         if (!acquired)
         {
@@ -185,6 +179,19 @@ public class ArticleGenerationJob(
 
         try
         {
+            var localNow = TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TimeZoneHelper.AppTimeZone);
+            if (_localCountDate.Date != localNow.Date)
+            {
+                _localCountDate = localNow.Date;
+                _localTodayCount = 0;
+            }
+
+            if (_localTodayCount >= 2)
+            {
+                logger.LogInformation("单机模式下今日已生成达上限（2 篇），跳过本次执行。");
+                return;
+            }
+
             logger.LogInformation("已获取单机进程内执行锁，开始尝试生成今日第 {Slot} 篇文章。", _localTodayCount + 1);
             var success = await articleGenerationService.GenerateArticleAsync(cancellationToken);
             if (success)

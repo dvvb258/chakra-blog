@@ -63,7 +63,7 @@ public sealed class GetSeriesListQueryHandler : IQueryHandler<GetSeriesListQuery
             Keyword = $"%{request.Keyword}%",
             Author = request.Author,
             PublishedStatus = (int)ArticleStatus.Published,
-            Offset = (request.PageIndex - 1) * request.PageSize,
+            Offset = PaginationHelper.CalculateOffset(request.PageIndex, request.PageSize),
             PageSize = request.PageSize
         };
 

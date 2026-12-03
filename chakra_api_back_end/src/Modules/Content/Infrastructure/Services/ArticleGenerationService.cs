@@ -87,7 +87,8 @@ public class ArticleGenerationService : IArticleGenerationService
                     ?? item.Summary?.Text
                     ?? string.Empty;
 
-                yield return (item.Title.Text, link, embeddedHtml, item.PublishDate);
+                var itemTitle = item.Title?.Text?.Trim() ?? string.Empty;
+                yield return (itemTitle, link, embeddedHtml, item.PublishDate);
             }
         }
 
@@ -122,7 +123,7 @@ public class ArticleGenerationService : IArticleGenerationService
         candidates = [.. candidates.OrderBy(_ => Random.Shared.Next())];
         (string Title, string Link, string EmbeddedHtml, DateTimeOffset PublishDate)? selected = null;
         string? selectedClaimLockKey = null;
-        var redisDb = _redis?.GetDatabase();
+        var redisDb = (_redis != null && _redis.IsConnected) ? _redis.GetDatabase() : null;
 
         foreach (var candidate in candidates)
         {
@@ -135,17 +136,25 @@ public class ArticleGenerationService : IArticleGenerationService
             // 2.2 Redis 尝试原子抢占文章源认领锁（若启用了 Redis，30 分钟过期，防止多 Pod 极端并发时挑中同一个文章源）
             if (redisDb != null)
             {
-                var linkHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(candidate.Link)));
-                var claimKey = RedisKeys.ArticleSourceLinkLock(linkHash);
-
-                var claimed = await redisDb.StringSetAsync(claimKey, Environment.MachineName, TimeSpan.FromMinutes(30), When.NotExists);
-                if (!claimed)
+                try
                 {
-                    _logger.LogInformation("文章源 {Link} 正由其他生成任务处理中，跳过并尝试下一个候选源。", candidate.Link);
-                    continue;
-                }
+                    var linkHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(candidate.Link)));
+                    var claimKey = RedisKeys.ArticleSourceLinkLock(linkHash);
 
-                selectedClaimLockKey = claimKey;
+                    var claimed = await redisDb.StringSetAsync(claimKey, Environment.MachineName, TimeSpan.FromMinutes(30), When.NotExists);
+                    if (!claimed)
+                    {
+                        _logger.LogInformation("文章源 {Link} 正由其他生成任务处理中，跳过并尝试下一个候选源。", candidate.Link);
+                        continue;
+                    }
+
+                    selectedClaimLockKey = claimKey;
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogWarning(ex, "获取文章源分布式认领锁失败，将跳过 Redis 认领锁校验继续流程。");
+                    selectedClaimLockKey = null;
+                }
             }
 
             selected = candidate;
@@ -305,14 +314,25 @@ public class ArticleGenerationService : IArticleGenerationService
                 _logger.LogWarning(ex, "文章信息 JSON 解析异常，将使用默认元数据兜底保存文章内容。原始内容: {RawJson}", metaJson);
             }
 
-            var title = !string.IsNullOrWhiteSpace(meta?.Title) ? meta.Title.Trim() : selected.Value.Title;
-            var tags = meta?.Tags ?? [];
-            var summary = !string.IsNullOrWhiteSpace(meta?.Summary)
-                ? meta.Summary
+            const string defaultCoverGradient = "linear-gradient(135deg, #6D28D9 0%, #818CF8 100%)";
+            var rawTitle = !string.IsNullOrWhiteSpace(meta?.Title) ? meta.Title.Trim() : selected.Value.Title.Trim();
+            if (string.IsNullOrWhiteSpace(rawTitle))
+            {
+                rawTitle = "AI 技术观察与实践";
+            }
+
+            var title = rawTitle.Length > 200 ? rawTitle[..200] : rawTitle;
+
+            var tags = Article.NormalizeTags(meta?.Tags);
+
+            var rawSummary = !string.IsNullOrWhiteSpace(meta?.Summary)
+                ? meta.Summary.Trim()
                 : (generatedContent.Length > 150 ? generatedContent[..150] + "..." : generatedContent);
-            var coverColor = !string.IsNullOrWhiteSpace(meta?.CoverColor)
-                ? meta.CoverColor
-                : "linear-gradient(135deg, #6D28D9 0%, #818CF8 100%)";
+            var summary = rawSummary.Length > 500 ? rawSummary[..497] + "..." : rawSummary;
+
+            var rawCoverColor = !string.IsNullOrWhiteSpace(meta?.CoverColor) ? meta.CoverColor.Trim() : defaultCoverGradient;
+            var coverColor = rawCoverColor.Length > 50 ? defaultCoverGradient : rawCoverColor;
+            var sourceLink = selected.Value.Link.Length > 500 ? selected.Value.Link[..500] : selected.Value.Link;
 
             // 6. 验证 LLM 选出的 categoryId 和 seriesId，存在则采用，不存在则安全自愈/兜底
             long categoryId;
@@ -355,7 +375,7 @@ public class ArticleGenerationService : IArticleGenerationService
                 author: "AI生成",
                 readingTime: readingTime,
                 coverColor: coverColor,
-                sourceLink: selected.Value.Link,
+                sourceLink: sourceLink,
                 createdByUserId: 0,
                 status: Content.Domain.Enums.ArticleStatus.Published);
 

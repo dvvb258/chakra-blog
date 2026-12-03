@@ -192,7 +192,7 @@ public class AdminArticlesController : BaseApiController
     {
         var command = new RejectArticleCommand(id);
         await _mediator.Send(command, cancellationToken);
-        return Success("文章已被驳回并退回草稿");
+        return Success("文章已驳回，作者修改后可重新提交审核");
     }
 
     /// <summary>
@@ -202,13 +202,13 @@ public class AdminArticlesController : BaseApiController
     /// <param name="isPinned">是否置顶</param>
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>操作状态</returns>
-    [Authorize(Roles = RoleNames.Admin)]
     [HttpPut("{id:long}/pin")]
     [ProducesResponseType(typeof(ApiResult<string>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResult<object>), StatusCodes.Status403Forbidden)]
     public async Task<IActionResult> TogglePinAsync(long id, [FromQuery] bool isPinned, CancellationToken cancellationToken)
     {
-        var command = new ToggleArticlePinCommand(id, isPinned, _currentUser.IsInRole(RoleNames.Admin));
+        var isAdmin = _currentUser.IsInRole(RoleNames.Admin);
+        var command = new ToggleArticlePinCommand(id, isPinned, isAdmin);
         await _mediator.Send(command, cancellationToken);
         return Success(isPinned ? "文章已置顶" : "文章已取消置顶");
     }

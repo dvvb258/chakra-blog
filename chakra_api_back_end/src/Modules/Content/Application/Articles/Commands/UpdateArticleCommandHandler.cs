@@ -1,3 +1,4 @@
+using Content.Domain.Entities;
 using Content.Domain.Enums;
 using Content.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
@@ -81,7 +82,7 @@ public sealed class UpdateArticleCommandHandler : ICommandHandler<UpdateArticleC
             title: req.Title,
             content: req.Content,
             summary: req.Summary ?? string.Empty,
-            tags: req.Tags,
+            tags: Article.NormalizeTags(req.Tags),
             categoryId: categoryEntity.Id,
             author: req.Author ?? string.Empty,
             readingTime: req.ReadingTime,
@@ -94,7 +95,7 @@ public sealed class UpdateArticleCommandHandler : ICommandHandler<UpdateArticleC
         // 1. 若显式指定为【提交审核】(PendingReview) -> 进入待审
         // 2. 若显式指定为【下线为草稿】(Draft) -> 设为草稿
         // 3. 若为管理员操作且指定发布 (Published) 或文章原先就是 Published -> 允许保持/发布为 Published
-        // 4. 普通作者修改已发布文章且未显式提审 -> 降为草稿待修改
+        // 4. 普通作者修改已发布或待审核文章且未显式提审 -> 降为草稿待修改（防止已编辑待审内容绕过审核检查）
         if (req.Status == (int)ArticleStatus.PendingReview)
         {
             article.SubmitForReview();
@@ -107,7 +108,7 @@ public sealed class UpdateArticleCommandHandler : ICommandHandler<UpdateArticleC
         {
             article.Approve();
         }
-        else if (article.Status == ArticleStatus.Published)
+        else if (article.Status == ArticleStatus.Published || article.Status == ArticleStatus.PendingReview)
         {
             article.SetAsDraft();
         }

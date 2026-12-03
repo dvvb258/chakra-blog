@@ -59,7 +59,7 @@ public sealed class GetAdminArticlesQueryHandler : IQueryHandler<GetAdminArticle
             conditions.Add("a.is_pinned = @IsPinned");
         }
 
-        if (request.CreatedByUserId.HasValue && request.CreatedByUserId.Value > 0)
+        if (request.CreatedByUserId.HasValue && request.CreatedByUserId.Value >= 0)
         {
             conditions.Add("a.created_by_user_id = @CreatedByUserId");
         }
@@ -98,7 +98,7 @@ public sealed class GetAdminArticlesQueryHandler : IQueryHandler<GetAdminArticle
             Status = request.Status,
             IsPinned = request.IsPinned,
             CreatedByUserId = request.CreatedByUserId,
-            Offset = (request.PageIndex - 1) * request.PageSize,
+            Offset = PaginationHelper.CalculateOffset(request.PageIndex, request.PageSize),
             PageSize = request.PageSize,
         };
 

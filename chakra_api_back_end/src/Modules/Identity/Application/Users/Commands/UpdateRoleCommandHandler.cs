@@ -57,8 +57,9 @@ public sealed class UpdateRoleCommandHandler : ICommandHandler<UpdateRoleCommand
 
         role.Update(req.Name.Trim(), req.Description?.Trim() ?? string.Empty);
 
-        // 更新菜单权限关联：先删除既有关联，再重新写入
+        // 更新菜单权限关联：忽略软删除过滤器清理全部旧行（含软删残留），避免触发唯一索引冲突
         var oldRoleMenus = await _dbContext.RoleMenus
+            .IgnoreQueryFilters()
             .Where(rm => rm.RoleId == role.Id)
             .ToListAsync(cancellationToken);
 

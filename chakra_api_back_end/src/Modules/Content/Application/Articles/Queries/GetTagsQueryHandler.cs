@@ -21,15 +21,15 @@ public sealed class GetTagsQueryHandler : IQueryHandler<GetTagsQuery, List<strin
         using var connection = _connectionFactory.CreateConnection();
 
         const string sql = """
-            SELECT tag
+            SELECT BTRIM(tag) AS tag
             FROM (
                 SELECT UNNEST(tags) AS tag 
                 FROM articles 
                 WHERE is_del = false AND status = 1
             ) t
             WHERE tag IS NOT NULL AND BTRIM(tag) <> ''
-            GROUP BY tag
-            ORDER BY COUNT(*) DESC, tag ASC
+            GROUP BY BTRIM(tag)
+            ORDER BY COUNT(*) DESC, BTRIM(tag) ASC
             LIMIT @Limit;
             """;
 

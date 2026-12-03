@@ -29,7 +29,7 @@ public sealed class UpdateSeriesCommandHandler : ICommandHandler<UpdateSeriesCom
         }
 
         // 乐观并发锁核验：若客户端提供了版本号且与当前数据库不一致，阻断修改防覆盖
-        if (req.Version.HasValue && req.Version.Value >= 0 && series.Version != req.Version.Value)
+        if (req.Version.HasValue && series.Version != req.Version.Value)
         {
             throw new BusinessException(
                 $"当前专栏已被其他页面或用户更新（数据库当前: v{series.Version}，提交版本: v{req.Version.Value}）。请刷新页面后重试。",

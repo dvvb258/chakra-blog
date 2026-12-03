@@ -12,6 +12,8 @@ namespace ApiHost.Infrastructure;
 /// </summary>
 public static class DatabaseMigrator
 {
+    private const long MigrationAdvisoryLockKey = 748291034561L;
+
     internal record MigrationScript(string Version, string Description, Func<Task<string>> GetSqlAsync);
 
     /// <summary>
@@ -49,86 +51,102 @@ public static class DatabaseMigrator
         await using var connection = new NpgsqlConnection(connectionString);
         await connection.OpenAsync(cancellationToken);
 
-        // 1. 确保迁移历史记录表存在
-        const string createMigrationsTableSql = """
-            CREATE TABLE IF NOT EXISTS __schema_migrations (
-                version VARCHAR(50) PRIMARY KEY,
-                description VARCHAR(200) NOT NULL,
-                applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
-            );
-            """;
-        await using (var cmd = new NpgsqlCommand(createMigrationsTableSql, connection))
+        // 获取 PostgreSQL 进程间会话级分布式锁，防止多副本同时启动并发执行迁移与建表冲突
+        await using (var lockCmd = new NpgsqlCommand("SELECT pg_advisory_lock(@lockKey);", connection))
         {
-            await cmd.ExecuteNonQueryAsync(cancellationToken);
+            lockCmd.Parameters.AddWithValue("lockKey", MigrationAdvisoryLockKey);
+            await lockCmd.ExecuteNonQueryAsync(cancellationToken);
         }
 
-        // 2. 读取已执行的迁移版本
-        var appliedVersions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
-        const string queryAppliedSql = "SELECT version FROM __schema_migrations;";
-        await using (var cmd = new NpgsqlCommand(queryAppliedSql, connection))
-        await using (var reader = await cmd.ExecuteReaderAsync(cancellationToken))
+        try
         {
-            while (await reader.ReadAsync(cancellationToken))
+            // 1. 确保迁移历史记录表存在
+            const string createMigrationsTableSql = """
+                CREATE TABLE IF NOT EXISTS __schema_migrations (
+                    version VARCHAR(50) PRIMARY KEY,
+                    description VARCHAR(200) NOT NULL,
+                    applied_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+                );
+                """;
+            await using (var cmd = new NpgsqlCommand(createMigrationsTableSql, connection))
             {
-                appliedVersions.Add(reader.GetString(0));
+                await cmd.ExecuteNonQueryAsync(cancellationToken);
             }
-        }
 
-        // 3. 收集所有迁移脚本并筛选出待执行项
-        var allScripts = DiscoverScripts();
-        var pendingScripts = allScripts
-            .Where(s => !appliedVersions.Contains(s.Version))
-            .OrderBy(s => s.Version, StringComparer.OrdinalIgnoreCase)
-            .ToList();
-
-        if (pendingScripts.Count == 0)
-        {
-            logger.LogInformation("[DatabaseMigrator] 数据库结构已是最新版本，无需执行任何增量迁移 (当前已记录 {AppliedCount} 项)。", appliedVersions.Count);
-            return;
-        }
-
-        logger.LogInformation("[DatabaseMigrator] 检测到 {PendingCount} 个待执行的数据库迁移脚本，开始按序应用...", pendingScripts.Count);
-
-        // 4. 按版本序依次执行待应用的迁移脚本
-        foreach (var script in pendingScripts)
-        {
-            logger.LogInformation("[DatabaseMigrator] 正在执行迁移 [{Version}]: {Description}...", script.Version, script.Description);
-            var rawSql = await script.GetSqlAsync();
-            var sql = CleanSql(rawSql);
-
-            await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-            try
+            // 2. 读取已执行的迁移版本
+            var appliedVersions = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            const string queryAppliedSql = "SELECT version FROM __schema_migrations;";
+            await using (var cmd = new NpgsqlCommand(queryAppliedSql, connection))
+            await using (var reader = await cmd.ExecuteReaderAsync(cancellationToken))
             {
-                if (!string.IsNullOrWhiteSpace(sql))
+                while (await reader.ReadAsync(cancellationToken))
                 {
-                    await using var execCmd = new NpgsqlCommand(sql, connection, transaction);
-                    execCmd.CommandTimeout = 180; // 3 分钟超时
-                    await execCmd.ExecuteNonQueryAsync(cancellationToken);
+                    appliedVersions.Add(reader.GetString(0));
                 }
-
-                const string recordMigrationSql = """
-                    INSERT INTO __schema_migrations (version, description, applied_at)
-                    VALUES (@version, @description, NOW());
-                    """;
-                await using (var recordCmd = new NpgsqlCommand(recordMigrationSql, connection, transaction))
-                {
-                    recordCmd.Parameters.AddWithValue("version", script.Version);
-                    recordCmd.Parameters.AddWithValue("description", script.Description);
-                    await recordCmd.ExecuteNonQueryAsync(cancellationToken);
-                }
-
-                await transaction.CommitAsync(cancellationToken);
-                logger.LogInformation("[DatabaseMigrator] 迁移执行成功 [{Version}]: {Description}。", script.Version, script.Description);
             }
-            catch (Exception ex)
+
+            // 3. 收集所有迁移脚本并筛选出待执行项
+            var allScripts = DiscoverScripts();
+            var pendingScripts = allScripts
+                .Where(s => !appliedVersions.Contains(s.Version))
+                .OrderBy(s => s.Version, StringComparer.OrdinalIgnoreCase)
+                .ToList();
+
+            if (pendingScripts.Count == 0)
             {
-                await transaction.RollbackAsync(cancellationToken);
-                logger.LogCritical(ex, "[DatabaseMigrator] 迁移执行失败 [{Version}]: {Description}！已自动回滚，应用启动终止。", script.Version, script.Description);
-                throw;
+                logger.LogInformation("[DatabaseMigrator] 数据库结构已是最新版本，无需执行任何增量迁移 (当前已记录 {AppliedCount} 项)。", appliedVersions.Count);
+                return;
             }
-        }
 
-        logger.LogInformation("[DatabaseMigrator] 所有待执行迁移脚本应用完成！");
+            logger.LogInformation("[DatabaseMigrator] 检测到 {PendingCount} 个待执行的数据库迁移脚本，开始按序应用...", pendingScripts.Count);
+
+            // 4. 按版本序依次执行待应用的迁移脚本
+            foreach (var script in pendingScripts)
+            {
+                logger.LogInformation("[DatabaseMigrator] 正在执行迁移 [{Version}]: {Description}...", script.Version, script.Description);
+                var rawSql = await script.GetSqlAsync();
+                var sql = CleanSql(rawSql);
+
+                await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+                try
+                {
+                    if (!string.IsNullOrWhiteSpace(sql))
+                    {
+                        await using var execCmd = new NpgsqlCommand(sql, connection, transaction);
+                        execCmd.CommandTimeout = 180; // 3 分钟超时
+                        await execCmd.ExecuteNonQueryAsync(cancellationToken);
+                    }
+
+                    const string recordMigrationSql = """
+                        INSERT INTO __schema_migrations (version, description, applied_at)
+                        VALUES (@version, @description, NOW());
+                        """;
+                    await using (var recordCmd = new NpgsqlCommand(recordMigrationSql, connection, transaction))
+                    {
+                        recordCmd.Parameters.AddWithValue("version", script.Version);
+                        recordCmd.Parameters.AddWithValue("description", script.Description);
+                        await recordCmd.ExecuteNonQueryAsync(cancellationToken);
+                    }
+
+                    await transaction.CommitAsync(cancellationToken);
+                    logger.LogInformation("[DatabaseMigrator] 迁移执行成功 [{Version}]: {Description}。", script.Version, script.Description);
+                }
+                catch (Exception ex)
+                {
+                    await transaction.RollbackAsync(cancellationToken);
+                    logger.LogCritical(ex, "[DatabaseMigrator] 迁移执行失败 [{Version}]: {Description}！已自动回滚，应用启动终止。", script.Version, script.Description);
+                    throw;
+                }
+            }
+
+            logger.LogInformation("[DatabaseMigrator] 所有待执行迁移脚本应用完成！");
+        }
+        finally
+        {
+            await using var unlockCmd = new NpgsqlCommand("SELECT pg_advisory_unlock(@lockKey);", connection);
+            unlockCmd.Parameters.AddWithValue("lockKey", MigrationAdvisoryLockKey);
+            await unlockCmd.ExecuteNonQueryAsync(CancellationToken.None);
+        }
     }
 
     internal static List<MigrationScript> DiscoverScripts()
@@ -136,8 +154,8 @@ public static class DatabaseMigrator
         var scripts = new Dictionary<string, MigrationScript>(StringComparer.OrdinalIgnoreCase);
         var assembly = typeof(DatabaseMigrator).Assembly;
 
-        // 1. 扫描嵌入程序集的 SQL 迁移文件 (由 ApiHost.csproj 编译期自动嵌入)
-        var resourceRegex = new Regex(@"(?:^|\.)(\d{3,})_([^.]+)\.sql$", RegexOptions.IgnoreCase);
+        // 1. 扫描嵌入程序集的 SQL 迁移文件 (由 ApiHost.csproj 编译期自动嵌入，允许描述段包含点号)
+        var resourceRegex = new Regex(@"(?:^|\.)(\d{3,})_(.+)\.sql$", RegexOptions.IgnoreCase);
         foreach (var resourceName in assembly.GetManifestResourceNames())
         {
             var match = resourceRegex.Match(resourceName);

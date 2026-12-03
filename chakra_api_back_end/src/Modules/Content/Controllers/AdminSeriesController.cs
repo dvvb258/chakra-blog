@@ -55,7 +55,7 @@ public class AdminSeriesController : BaseApiController
     [ProducesResponseType(typeof(ApiResult<SeriesDetailDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetByIdAsync(long id, CancellationToken cancellationToken)
     {
-        var series = await _mediator.Send(new GetSeriesByIdQuery(id), cancellationToken);
+        var series = await _mediator.Send(new GetSeriesByIdQuery(id, OnlyPublished: false), cancellationToken);
         if (series == null)
         {
             throw new NotFoundException("Series", id);

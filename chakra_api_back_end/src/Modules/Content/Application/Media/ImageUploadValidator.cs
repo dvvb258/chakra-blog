@@ -115,16 +115,16 @@ public static class ImageUploadValidator
 
     private static ImageFormatRule? DetectRuleFromMagicHeader(Stream stream)
     {
-        if (stream.Length < 12)
+        if (stream.CanSeek && stream.Length < 12)
         {
             return null;
         }
 
         Span<byte> header = stackalloc byte[26];
-        var originalPosition = stream.Position;
+        var originalPosition = stream.CanSeek ? stream.Position : 0;
         try
         {
-            var bytesRead = stream.Read(header);
+            var bytesRead = stream.ReadAtLeast(header, 12, throwOnEndOfStream: false);
             if (bytesRead < 12)
             {
                 return null;

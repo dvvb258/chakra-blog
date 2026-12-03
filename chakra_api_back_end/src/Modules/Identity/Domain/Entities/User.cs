@@ -231,7 +231,7 @@ public class User : Entity, IAggregateRoot
     /// <param name="role">新角色名称</param>
     public void UpdateRole(string role)
     {
-        if (Username == "admin" && role != RoleNames.Admin)
+        if (Username == "admin" && !string.Equals(role.Trim(), RoleNames.Admin, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException("默认超级管理员账号角色不可修改");
         }

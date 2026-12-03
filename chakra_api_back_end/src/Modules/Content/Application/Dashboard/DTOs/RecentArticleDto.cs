@@ -20,6 +20,9 @@ public record RecentArticleDto
     /// <summary>作者</summary>
     public string Author { get; init; } = string.Empty;
 
+    /// <summary>文章状态（0: 草稿, 1: 已发布, 2: 待审核, 3: 已驳回）</summary>
+    public int Status { get; init; } = 1;
+
     /// <summary>发布时间</summary>
     public DateTime CreatedAt { get; init; }
 }

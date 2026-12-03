@@ -51,7 +51,7 @@ public sealed class GetDashboardSummaryQueryHandler : IQueryHandler<GetDashboard
             WHERE a.is_del = false
             GROUP BY c.name
             ORDER BY count DESC;
-            SELECT a.id, a.title, COALESCE(c.name, '未分类') AS category, a.views, a.author, a.created_at
+            SELECT a.id, a.title, COALESCE(c.name, '未分类') AS category, a.views, a.author, a.status, a.created_at
             FROM articles a
             LEFT JOIN categories c ON a.category_id = c.id AND c.is_del = false
             WHERE a.is_del = false

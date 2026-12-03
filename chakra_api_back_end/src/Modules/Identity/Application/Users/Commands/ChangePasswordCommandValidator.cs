@@ -18,6 +18,7 @@ public sealed class ChangePasswordCommandValidator : AbstractValidator<ChangePas
         RuleFor(x => x.Request.NewPassword)
             .NotEmpty().WithMessage("新密码不能为空")
             .MinimumLength(6).WithMessage("新密码长度不能少于6位")
-            .MaximumLength(100).WithMessage("新密码长度不能超过100位");
+            .MaximumLength(100).WithMessage("新密码长度不能超过100位")
+            .When(x => x.Request != null);
     }
 }

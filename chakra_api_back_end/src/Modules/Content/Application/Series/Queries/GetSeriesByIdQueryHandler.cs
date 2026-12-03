@@ -1,6 +1,7 @@
 using Content.Application.Articles.DTOs;
 using Content.Application.Common;
 using Content.Application.Series.DTOs;
+using Content.Domain.Enums;
 using Dapper;
 using SharedKernel.Application.CQRS;
 
@@ -33,14 +34,16 @@ public sealed class GetSeriesByIdQueryHandler : IQueryHandler<GetSeriesByIdQuery
             WHERE id = @Id AND is_del = false
             """;
 
-        const string articlesSql = """
+        var statusFilter = request.OnlyPublished ? " AND a.status = @PublishedStatus" : string.Empty;
+        var articlesSql = $"""
             SELECT a.id, a.title, a.summary, a.tags,
                    a.category_id,
                    c.name AS category_name,
-                   a.author, a.reading_time, a.cover_color, a.cover_url, a.views, a.likes, a.series_id, a.created_at, a.updated_at, a.version
+                   a.author, a.reading_time, a.cover_color, a.cover_url, a.views, a.likes, a.series_id,
+                   a.is_pinned, a.status, a.created_by_user_id, a.created_at, a.updated_at, a.version
             FROM articles a
             LEFT JOIN categories c ON a.category_id = c.id AND c.is_del = false
-            WHERE a.series_id = @SeriesId AND a.is_del = false AND a.status = 1
+            WHERE a.series_id = @SeriesId AND a.is_del = false{statusFilter}
             ORDER BY a.created_at ASC, a.id ASC
             """;
 
@@ -50,7 +53,12 @@ public sealed class GetSeriesByIdQueryHandler : IQueryHandler<GetSeriesByIdQuery
             {articlesSql};
             """;
 
-        var parameters = new { Id = request.Id, SeriesId = request.Id };
+        var parameters = new
+        {
+            Id = request.Id,
+            SeriesId = request.Id,
+            PublishedStatus = (int)ArticleStatus.Published,
+        };
         using var multi = await connection.QueryMultipleAsync(
             new CommandDefinition(batchSql, parameters, cancellationToken: cancellationToken));
 

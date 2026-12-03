@@ -196,6 +196,25 @@ public class Article : Entity, IAggregateRoot
     }
 
     /// <summary>
+    /// 规范化文章标签列表：去除首尾空白、剔除空项并忽略大小写去重
+    /// </summary>
+    /// <param name="tags">原始标签集合</param>
+    /// <returns>规范化后的标签列表</returns>
+    public static List<string> NormalizeTags(IEnumerable<string>? tags)
+    {
+        if (tags == null)
+        {
+            return [];
+        }
+
+        return tags
+            .Select(t => t?.Trim() ?? string.Empty)
+            .Where(t => !string.IsNullOrWhiteSpace(t))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    /// <summary>
     /// 快速切换或设置文章置顶状态
     /// </summary>
     /// <param name="isPinned">是否置顶</param>

@@ -52,16 +52,6 @@ public sealed class ChangePasswordCommandHandler : ICommandHandler<ChangePasswor
         user.SetPassword(req.NewPassword, _passwordHasher);
         await _dbContext.SaveChangesAsync(cancellationToken);
 
-        // 密码修改成功后，吊销该用户所有现存活跃的 RefreshToken，强制旧设备重新登录
-        await _dbContext.RefreshTokens
-            .Where(t => t.UserId == user.Id && !t.IsRevoked)
-            .ExecuteUpdateAsync(
-                setters => setters
-                    .SetProperty(t => t.IsRevoked, true)
-                    .SetProperty(t => t.RevokedAt, DateTime.UtcNow)
-                    .SetProperty(t => t.UpdatedAt, DateTime.UtcNow),
-                cancellationToken);
-
         return "密码修改成功";
     }
 }

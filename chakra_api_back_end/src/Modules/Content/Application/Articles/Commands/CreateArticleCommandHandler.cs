@@ -67,7 +67,7 @@ public sealed class CreateArticleCommandHandler : ICommandHandler<CreateArticleC
             title: req.Title.Trim(),
             content: req.Content,
             summary: summary,
-            tags: req.Tags ?? [],
+            tags: Article.NormalizeTags(req.Tags),
             categoryId: categoryEntity.Id,
             author: author,
             readingTime: readingTime,

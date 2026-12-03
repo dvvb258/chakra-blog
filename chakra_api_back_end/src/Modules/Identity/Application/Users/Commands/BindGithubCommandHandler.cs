@@ -43,6 +43,11 @@ public sealed class BindGithubCommandHandler : ICommandHandler<BindGithubCommand
             throw new NotFoundException("User", command.UserId);
         }
 
+        if (user.Username == "admin")
+        {
+            throw new BusinessException("超级管理员账号禁止绑定第三方账号", 403);
+        }
+
         // 通过授权码换取 GitHub 个人资料
         var githubUser = await _gitHubOAuthService.GetUserInfoByCodeAsync(command.Code, cancellationToken);
 
@@ -55,7 +60,11 @@ public sealed class BindGithubCommandHandler : ICommandHandler<BindGithubCommand
             throw new BusinessException($"该 GitHub 账号已绑定至其他用户 [{existingUser.Username}]", 400);
         }
 
-        user.BindGithub(githubUser.Id, githubUser.AvatarUrl, githubUser.Name ?? githubUser.Login);
+        var safeAvatar = githubUser.AvatarUrl?.Length > 500 ? githubUser.AvatarUrl[..500] : githubUser.AvatarUrl;
+        var rawNick = (githubUser.Name ?? githubUser.Login)?.Trim();
+        var safeNick = rawNick?.Length > 50 ? rawNick[..50] : rawNick;
+
+        user.BindGithub(githubUser.Id, safeAvatar, safeNick);
         await _dbContext.SaveChangesAsync(cancellationToken);
 
         var (menus, permissions) = await _readStore.GetUserMenusAndPermissionsAsync(user.Role, cancellationToken);

@@ -171,7 +171,7 @@ public class Program
                 {
                     var logger = context.HttpContext.RequestServices
                         .GetRequiredService<ILogger<Program>>();
-                    logger.LogWarning(context.Exception, "JWT 鉴权失败: {Message}", context.Exception.Message);
+                    logger.LogWarning("JWT 鉴权失败: {Message}", context.Exception.Message);
                     return Task.CompletedTask;
                 },
                 OnChallenge = async context =>

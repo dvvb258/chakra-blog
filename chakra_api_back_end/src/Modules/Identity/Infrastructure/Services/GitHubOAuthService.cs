@@ -121,14 +121,34 @@ public sealed class GitHubOAuthService : IGitHubOAuthService
         userRequest.Headers.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json"));
         userRequest.Headers.UserAgent.Add(UserAgentValue);
 
-        var userResponse = await _httpClient.SendAsync(userRequest, cancellationToken);
+        HttpResponseMessage userResponse;
+        try
+        {
+            userResponse = await _httpClient.SendAsync(userRequest, cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "请求 GitHub 用户资料接口网络异常");
+            throw new BusinessException("读取 GitHub 用户资料失败，请检查网络连接", 502);
+        }
+
         if (!userResponse.IsSuccessStatusCode)
         {
             _logger.LogError("读取 GitHub 用户资料失败，状态码: {StatusCode}", userResponse.StatusCode);
             throw new BusinessException("读取 GitHub 用户资料失败", 400);
         }
 
-        var githubRawUser = await userResponse.Content.ReadFromJsonAsync<GitHubRawUserResponse>(cancellationToken: cancellationToken);
+        GitHubRawUserResponse? githubRawUser;
+        try
+        {
+            githubRawUser = await userResponse.Content.ReadFromJsonAsync<GitHubRawUserResponse>(cancellationToken: cancellationToken);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "解析 GitHub 用户资料 JSON 响应异常");
+            throw new BusinessException("解析 GitHub 用户信息失败", 502);
+        }
+
         if (githubRawUser is null || githubRawUser.Id <= 0)
         {
             throw new BusinessException("解析 GitHub 用户信息失败", 400);

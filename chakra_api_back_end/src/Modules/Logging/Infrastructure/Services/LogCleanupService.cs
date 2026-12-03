@@ -52,10 +52,12 @@ public sealed class LogCleanupService : ILogCleanupService
         else
         {
             deletedAudits = await _dbContext.AuditLogs
+                .IgnoreQueryFilters()
                 .Where(x => x.CreatedAt < cutoff)
                 .ExecuteDeleteAsync(cancellationToken);
 
             deletedExceptions = await _dbContext.ExceptionLogs
+                .IgnoreQueryFilters()
                 .Where(x => x.CreatedAt < cutoff)
                 .ExecuteDeleteAsync(cancellationToken);
         }

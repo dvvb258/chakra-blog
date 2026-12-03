@@ -22,6 +22,19 @@ public sealed class BeijingDateTimeConverter : JsonConverter<DateTime>
             ? value.ToUniversalTime()
             : DateTime.SpecifyKind(value, DateTimeKind.Utc);
 
+        var offset = TimeZoneHelper.AppTimeZone.GetUtcOffset(utc);
+        if (utc.Ticks > DateTime.MaxValue.Ticks - offset.Ticks)
+        {
+            writer.WriteStringValue(new DateTimeOffset(DateTime.MaxValue, offset));
+            return;
+        }
+
+        if (utc.Ticks < DateTime.MinValue.Ticks - offset.Ticks)
+        {
+            writer.WriteStringValue(new DateTimeOffset(DateTime.MinValue, offset));
+            return;
+        }
+
         var beijingTime = TimeZoneInfo.ConvertTimeFromUtc(utc, TimeZoneHelper.AppTimeZone);
         writer.WriteStringValue(new DateTimeOffset(beijingTime, TimeZoneHelper.AppTimeZone.GetUtcOffset(beijingTime)));
     }

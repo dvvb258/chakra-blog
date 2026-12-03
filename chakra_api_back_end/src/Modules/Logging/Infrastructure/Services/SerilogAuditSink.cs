@@ -38,7 +38,9 @@ public sealed class SerilogAuditSink : ILogEventSink
                 return;
             }
 
-            if (sourceContext.StartsWith("Logging.Infrastructure.Services.AuditLogProcessor", StringComparison.Ordinal) ||
+            if (sourceContext.StartsWith("Logging.", StringComparison.Ordinal) ||
+                sourceContext.StartsWith("Microsoft.EntityFrameworkCore", StringComparison.Ordinal) ||
+                sourceContext.StartsWith("Npgsql", StringComparison.Ordinal) ||
                 sourceContext.StartsWith("ApiHost.Middleware.GlobalExceptionMiddleware", StringComparison.Ordinal) ||
                 sourceContext.StartsWith("ApiHost.Middleware.TraceContextMiddleware", StringComparison.Ordinal))
             {

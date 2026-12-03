@@ -42,6 +42,10 @@ public class GlobalExceptionMiddleware
         {
             await _next(context);
         }
+        catch (OperationCanceledException) when (context.RequestAborted.IsCancellationRequested)
+        {
+            _logger.LogDebug("客户端主动取消了请求 [Path: {Path}]", context.Request.Path.Value);
+        }
         catch (Exception ex)
         {
             await HandleExceptionAsync(context, ex);

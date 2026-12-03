@@ -52,6 +52,22 @@ public class CurrentUser : Application.ICurrentUser
         _httpContextAccessor.HttpContext?.User.Identity?.IsAuthenticated ?? false;
 
     /// <inheritdoc />
-    public bool IsInRole(string role) =>
-        _httpContextAccessor.HttpContext?.User.IsInRole(role) ?? false;
+    public bool IsInRole(string role)
+    {
+        var user = _httpContextAccessor.HttpContext?.User;
+        if (user == null || string.IsNullOrWhiteSpace(role))
+        {
+            return false;
+        }
+
+        if (user.IsInRole(role))
+        {
+            return true;
+        }
+
+        var normalizedRole = role.Trim();
+        return user.Claims.Any(c =>
+            (c.Type == ClaimTypes.Role || c.Type == "role") &&
+            string.Equals(c.Value, normalizedRole, StringComparison.OrdinalIgnoreCase));
+    }
 }

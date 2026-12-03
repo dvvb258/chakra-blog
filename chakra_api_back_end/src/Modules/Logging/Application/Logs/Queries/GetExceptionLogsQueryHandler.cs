@@ -73,7 +73,7 @@ public sealed class GetExceptionLogsQueryHandler : IQueryHandler<GetExceptionLog
             TraceId = $"%{request.TraceId?.Trim()}%",
             StartDate = TimeZoneHelper.NormalizeToUtc(request.StartDate),
             EndDate = TimeZoneHelper.NormalizeToUtc(request.EndDate),
-            Offset = (request.PageIndex - 1) * request.PageSize,
+            Offset = PaginationHelper.CalculateOffset(request.PageIndex, request.PageSize),
             PageSize = request.PageSize,
         };
 

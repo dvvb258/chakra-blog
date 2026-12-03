@@ -81,7 +81,7 @@ public sealed class GetPublishedArticlesQueryHandler : IQueryHandler<GetPublishe
             CategoryId = request.CategoryId,
             Author = request.Author,
             Tag = request.Tag,
-            Offset = (request.PageIndex - 1) * request.PageSize,
+            Offset = PaginationHelper.CalculateOffset(request.PageIndex, request.PageSize),
             PageSize = request.PageSize
         };
 

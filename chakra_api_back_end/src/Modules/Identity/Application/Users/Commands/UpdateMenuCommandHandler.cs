@@ -45,20 +45,34 @@ public sealed class UpdateMenuCommandHandler : ICommandHandler<UpdateMenuCommand
             throw new BusinessException("路由路径不能为空", 400);
         }
 
-        // 避免死循环成环：父级不能是自己
-        if (req.ParentId.HasValue && req.ParentId.Value == menu.Id)
-        {
-            throw new BusinessException("菜单的父级不能设置为自身", 400);
-        }
-
+        // 避免单跳与多跳循环成环：父级不能是自身或任意下级子孙菜单
         if (req.ParentId.HasValue && req.ParentId.Value > 0)
         {
-            var parentExists = await _dbContext.Menus
-                .AnyAsync(m => m.Id == req.ParentId.Value && !m.IsDeleted, cancellationToken);
+            if (req.ParentId.Value == menu.Id)
+            {
+                throw new BusinessException("菜单的父级不能设置为自身", 400);
+            }
 
-            if (!parentExists)
+            var menuParents = await _dbContext.Menus
+                .AsNoTracking()
+                .Where(m => !m.IsDeleted)
+                .ToDictionaryAsync(m => m.Id, m => m.ParentId, cancellationToken);
+
+            if (!menuParents.ContainsKey(req.ParentId.Value))
             {
                 throw new BusinessException("指定的父级菜单不存在或已被删除", 400);
+            }
+
+            var visited = new HashSet<long> { menu.Id };
+            long? cursor = req.ParentId.Value;
+            while (cursor.HasValue && cursor.Value > 0)
+            {
+                if (!visited.Add(cursor.Value))
+                {
+                    throw new BusinessException("不能将菜单的父级设置为自身或下级子菜单，以免造成层级循环", 400);
+                }
+
+                cursor = menuParents.TryGetValue(cursor.Value, out var nextParentId) ? nextParentId : null;
             }
         }
 
