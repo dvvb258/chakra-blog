@@ -3,8 +3,10 @@ import Link from 'next/link'
 import { Flame, Sparkles, Github, User, Rss } from 'lucide-react'
 import { siteConfig } from '@/config/site'
 import { getSystemVisits } from '@/lib/api'
+import { resolveSafeExternalUrl } from '@/lib/url-safety'
 
 export default async function Footer() {
+  const safeGithubUrl = resolveSafeExternalUrl(siteConfig.socials?.github)
   let totalVisits: string | null = null
   try {
     totalVisits = await getSystemVisits()
@@ -53,9 +55,9 @@ export default async function Footer() {
               <Rss className="w-3.5 h-3.5 text-amber-500" />
               <span>RSS 订阅</span>
             </Link>
-            {siteConfig.socials?.github?.trim() ? (
+            {safeGithubUrl ? (
               <Link
-                href={siteConfig.socials.github}
+                href={safeGithubUrl}
                 target="_blank"
                 rel="noopener noreferrer"
                 className="p-2 rounded-lg bg-theme-surface hover:bg-theme-surface-hover text-slate-700 dark:text-slate-200 hover:text-theme-primary transition-colors border border-theme-border/60 flex items-center gap-1.5 shadow-2xs"

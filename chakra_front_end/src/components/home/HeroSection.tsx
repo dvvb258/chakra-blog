@@ -8,8 +8,10 @@ import InteractiveTerminalWidget from './InteractiveTerminalWidget'
 import NarutoCharacter from './NarutoCharacter'
 import TechHeroCard from './TechHeroCard'
 import { siteConfig } from '@/config/site'
+import { resolveSafeExternalUrl } from '@/lib/url-safety'
 
 export default function HeroSection() {
+  const safeGithubUrl = resolveSafeExternalUrl(siteConfig.socials?.github)
   return (
     <section className="relative overflow-hidden min-h-[calc(100vh-56px)] flex flex-col justify-between pt-4 pb-4 transition-colors">
       {/* 1. 晨曦日光与深邃雷夜自然底色 */}
@@ -60,10 +62,10 @@ export default function HeroSection() {
               </Link>
 
               {/* GitHub 外部入口 */}
-              {siteConfig.socials?.github?.trim() ? (
+              {safeGithubUrl ? (
                 <div className="flex items-center gap-1.5 ml-auto">
                   <a
-                    href={siteConfig.socials.github}
+                    href={safeGithubUrl}
                     target="_blank"
                     rel="noopener noreferrer"
                     className="p-2.5 rounded-xl bg-theme-surface/80 hover:bg-theme-surface text-slate-600 dark:text-slate-300 hover:text-theme-primary border border-theme-border/60 hover:border-theme-primary shadow-2xs transition-colors"

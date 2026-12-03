@@ -3,7 +3,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import type { Metadata } from 'next'
 import { defaultSiteConfig } from '@/config/site'
-import { isExternalUrl, resolveSafeImageUrl } from '@/lib/url-safety'
+import { isExternalUrl, resolveSafeExternalUrl, resolveSafeImageUrl, sanitizeEmailAddress } from '@/lib/url-safety'
 import { buildCanonicalUrl, buildSiteAlternates, getSiteConfig } from '@/lib/site-config'
 import { Github, Mail, Flame, ShieldCheck, Zap, Mountain, Wind, Sparkles, Waves } from 'lucide-react'
 
@@ -45,6 +45,8 @@ export default async function AboutPage() {
   const aboutConfig = config.about
   const skillList = aboutConfig.skills
   const avatarSrc = resolveSafeImageUrl(config.avatar, defaultSiteConfig.avatar)
+  const safeGithubUrl = resolveSafeExternalUrl(config.socials?.github)
+  const safeEmail = sanitizeEmailAddress(config.socials?.email)
 
   return (
     <div className="max-w-4xl mx-auto px-4 sm:px-6 lg:px-8 py-8 sm:py-14 animate-in fade-in duration-300">
@@ -104,9 +106,9 @@ export default async function AboutPage() {
 
         {/* 外部联系按钮 */}
         <div className="mt-6 flex flex-wrap items-center justify-center sm:justify-start gap-3">
-          {config.socials.github ? (
+          {safeGithubUrl ? (
             <Link
-              href={config.socials.github}
+              href={safeGithubUrl}
               target="_blank"
               rel="noopener noreferrer"
               className="px-4 py-2 bg-theme-surface hover:bg-theme-surface-hover text-slate-700 dark:text-slate-200 hover:text-theme-primary text-xs font-bold rounded-xl border border-theme-border/60 hover:border-theme-primary transition-colors flex items-center gap-1.5 shadow-2xs cursor-pointer"
@@ -115,9 +117,9 @@ export default async function AboutPage() {
               <span>GitHub 开源代码库</span>
             </Link>
           ) : null}
-          {config.socials.email ? (
+          {safeEmail ? (
             <a
-              href={`mailto:${config.socials.email.replace(/^mailto:/i, '')}`}
+              href={`mailto:${safeEmail}`}
               className="px-4 py-2 bg-theme-surface hover:bg-theme-surface-hover text-slate-700 dark:text-slate-200 hover:text-theme-primary text-xs font-bold rounded-xl border border-theme-border/60 hover:border-theme-primary transition-colors flex items-center gap-1.5 shadow-2xs cursor-pointer"
             >
               <Mail className="w-4 h-4" />

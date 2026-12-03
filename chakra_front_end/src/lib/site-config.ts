@@ -7,7 +7,7 @@ import {
   type SiteConfigOverrides,
 } from '@/config/site'
 import { getApiBaseUrl } from './api'
-import { resolveSafeImageUrl } from './url-safety'
+import { resolveSafeExternalUrl, resolveSafeImageUrl, sanitizeEmailAddress } from './url-safety'
 
 /**
  * 站点配置缓存时长（毫秒）：后台保存后最迟 60 秒在所有实例生效
@@ -137,7 +137,12 @@ function normalizeSiteConfig(config: SiteConfig): SiteConfig {
     favicon: resolveSafeImageUrl(config.favicon, defaultSiteConfig.favicon),
     hero: { ...defaultSiteConfig.hero, ...heroObj },
     home: { ...defaultSiteConfig.home, ...homeObj },
-    socials: { ...defaultSiteConfig.socials, ...socialsObj },
+    socials: {
+      ...defaultSiteConfig.socials,
+      ...socialsObj,
+      github: resolveSafeExternalUrl(socialsObj.github),
+      email: sanitizeEmailAddress(socialsObj.email),
+    },
     about: {
       ...defaultSiteConfig.about,
       ...aboutObj,

@@ -74,3 +74,40 @@ export function resolveSafeImageUrl(
   }
   return '/favicon.svg'
 }
+
+/**
+ * 校验外部跳转链接是否仅使用安全的 http:// 或 https:// 协议（防范 javascript: 等 XSS 注入）
+ */
+export function resolveSafeExternalUrl(url?: string | null, fallback = ''): string {
+  if (typeof url === 'string') {
+    const trimmed = url.trim()
+    if (trimmed) {
+      try {
+        const parsed = new URL(trimmed)
+        if (parsed.protocol === 'http:' || parsed.protocol === 'https:') {
+          return trimmed
+        }
+      } catch {
+        // 非法外链降级为空或安全回退值
+      }
+    }
+  }
+
+  if (fallback && fallback !== url) {
+    return resolveSafeExternalUrl(fallback, '')
+  }
+
+  return ''
+}
+
+/**
+ * 清洗联系邮箱字段：去除误加的 mailto: 前缀并拦截空白与异常控制字符
+ */
+export function sanitizeEmailAddress(email?: string | null): string {
+  if (typeof email !== 'string') return ''
+  const stripped = email.trim().replace(/^mailto:/i, '').trim()
+  if (!stripped || stripped.length > 254 || /[\s:<>]/.test(stripped) || !stripped.includes('@')) {
+    return ''
+  }
+  return stripped
+}
