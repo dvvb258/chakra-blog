@@ -32,13 +32,16 @@ public sealed class JwtTokenService : IJwtTokenService
         var key = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(_jwtSettings.Secret));
         var credentials = new SigningCredentials(key, SecurityAlgorithms.HmacSha256);
 
+        var issuedTimestamp = AuthSessionClock.NextTimestamp();
+
         var claims = new List<Claim>
         {
             new(ClaimTypes.NameIdentifier, user.Id.ToString()),
             new(ClaimTypes.Name, user.Username),
             new(ClaimTypes.Role, user.Role),
             new("nickname", user.Nickname),
-            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString())
+            new(JwtRegisteredClaimNames.Jti, Guid.NewGuid().ToString()),
+            new(UserAccessCacheKeys.IssuedTimestampClaim, issuedTimestamp.ToString()),
         };
 
         if (!string.IsNullOrEmpty(user.Email))

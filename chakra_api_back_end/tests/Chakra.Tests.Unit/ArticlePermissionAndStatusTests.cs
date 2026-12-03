@@ -371,7 +371,8 @@ public class ArticlePermissionAndStatusTests
             categoryId: category.Id,
             author: "测试作者",
             readingTime: 2,
-            coverColor: "#0284c7");
+            coverColor: "#0284c7",
+            status: ArticleStatus.Published);
         db.Articles.Add(article);
         await db.SaveChangesAsync();
 
@@ -418,7 +419,8 @@ public class ArticlePermissionAndStatusTests
             categoryId: category.Id,
             author: "测试作者",
             readingTime: 2,
-            coverColor: "#0284c7");
+            coverColor: "#0284c7",
+            status: ArticleStatus.Published);
         db.Articles.Add(article);
         await db.SaveChangesAsync();
 
@@ -458,7 +460,8 @@ public class ArticlePermissionAndStatusTests
             title: "测试恶意取消点赞文章",
             content: "正文内容",
             categoryId: category.Id,
-            author: "测试作者");
+            author: "测试作者",
+            status: ArticleStatus.Published);
         article.IncrementLikes();
         article.IncrementLikes();
         db.Articles.Add(article);
@@ -490,7 +493,8 @@ public class ArticlePermissionAndStatusTests
             title: "测试阅读量文章",
             content: "正文内容",
             categoryId: category.Id,
-            author: "测试作者");
+            author: "测试作者",
+            status: ArticleStatus.Published);
         db.Articles.Add(article);
         await db.SaveChangesAsync();
 

@@ -1,3 +1,4 @@
+using Content.Domain.Enums;
 using Content.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using SharedKernel.Application.CQRS;
@@ -26,9 +27,17 @@ public sealed class DecrementArticleLikeCommandHandler : ICommandHandler<Decreme
     {
         var visitorKey = VisitorIdentity.Resolve(request.VisitorId, request.ClientIp);
 
-        // 1. 没有持久化点赞关系时直接返回，禁止无记录直接扣减文章点赞数
+        // 1. 仅允许对已发布且未软删除的文章执行取消点赞，防止探测草稿/待审文章
         if (_dbContext.Database.ProviderName == "Microsoft.EntityFrameworkCore.InMemory")
         {
+            var article = await _dbContext.Articles.FirstOrDefaultAsync(
+                a => a.Id == request.ArticleId && !a.IsDeleted && a.Status == ArticleStatus.Published,
+                cancellationToken);
+            if (article == null)
+            {
+                throw new NotFoundException("Article", request.ArticleId);
+            }
+
             var like = await _dbContext.ArticleLikes.FirstOrDefaultAsync(
                 item => item.ArticleId == request.ArticleId && item.VisitorId == visitorKey,
                 cancellationToken);
@@ -37,18 +46,17 @@ public sealed class DecrementArticleLikeCommandHandler : ICommandHandler<Decreme
                 return;
             }
 
-            var article = await _dbContext.Articles.FirstOrDefaultAsync(
-                a => a.Id == request.ArticleId && !a.IsDeleted,
-                cancellationToken);
-            if (article == null)
-            {
-                throw new NotFoundException("Article", request.ArticleId);
-            }
-
             _dbContext.ArticleLikes.Remove(like);
             article.DecrementLikes();
             await _dbContext.SaveChangesAsync(cancellationToken);
             return;
+        }
+
+        var articleExists = await _dbContext.Articles
+            .AnyAsync(a => a.Id == request.ArticleId && !a.IsDeleted && a.Status == ArticleStatus.Published, cancellationToken);
+        if (!articleExists)
+        {
+            throw new NotFoundException("Article", request.ArticleId);
         }
 
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
@@ -62,7 +70,7 @@ public sealed class DecrementArticleLikeCommandHandler : ICommandHandler<Decreme
 
         // 2. 原子扣减并保底非负
         var rowsAffected = await _dbContext.Articles
-            .Where(a => a.Id == request.ArticleId && !a.IsDeleted)
+            .Where(a => a.Id == request.ArticleId && !a.IsDeleted && a.Status == ArticleStatus.Published)
             .ExecuteUpdateAsync(
                 setters => setters.SetProperty(a => a.Likes, a => a.Likes > 0 ? a.Likes - 1 : 0),
                 cancellationToken);

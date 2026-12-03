@@ -43,7 +43,8 @@ public sealed class BindGithubCommandHandler : ICommandHandler<BindGithubCommand
             throw new NotFoundException("User", command.UserId);
         }
 
-        if (user.Username == "admin")
+        if (string.Equals(user.Username, "admin", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(user.Role, SharedKernel.Constants.RoleNames.Admin, StringComparison.OrdinalIgnoreCase))
         {
             throw new BusinessException("超级管理员账号禁止绑定第三方账号", 403);
         }
@@ -57,7 +58,7 @@ public sealed class BindGithubCommandHandler : ICommandHandler<BindGithubCommand
 
         if (existingUser != null)
         {
-            throw new BusinessException($"该 GitHub 账号已绑定至其他用户 [{existingUser.Username}]", 400);
+            throw new BusinessException("该 GitHub 账号已绑定至其他系统用户", 400);
         }
 
         var safeAvatar = githubUser.AvatarUrl?.Length > 500 ? githubUser.AvatarUrl[..500] : githubUser.AvatarUrl;

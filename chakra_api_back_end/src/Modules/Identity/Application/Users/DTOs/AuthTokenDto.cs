@@ -1,9 +1,11 @@
+using SharedKernel.Application.Attributes;
+
 namespace Identity.Application.Users.DTOs;
 
 /// <summary>
 /// 登录/刷新令牌认证响应数据
 /// </summary>
-public sealed record AuthTokenDto
+public sealed record AuthTokenDto : IAuditableAuthResult
 {
     /// <summary>
     /// JWT 访问令牌
@@ -29,4 +31,8 @@ public sealed record AuthTokenDto
     /// 当前登录人基本信息
     /// </summary>
     public CurrentUserDto User { get; init; } = null!;
+
+    long IAuditableAuthResult.AuditUserId => User?.Id ?? 0;
+
+    string? IAuditableAuthResult.AuditUsername => User?.Username;
 }

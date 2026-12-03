@@ -75,6 +75,7 @@ public class AuthController : BaseApiController
     /// <returns>新的双 Token 凭据</returns>
     [HttpPost("refresh")]
     [AllowAnonymous]
+    [EnableRateLimiting("auth-token")]
     [ProducesResponseType(typeof(ApiResult<AuthTokenDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResult<object>), StatusCodes.Status401Unauthorized)]
     public async Task<IActionResult> RefreshAsync([FromBody] RefreshTokenRequest request, CancellationToken cancellationToken)
@@ -94,6 +95,7 @@ public class AuthController : BaseApiController
     /// <returns>操作结果</returns>
     [HttpPost("revoke")]
     [AllowAnonymous]
+    [EnableRateLimiting("auth-token")]
     [ProducesResponseType(typeof(ApiResult<string>), StatusCodes.Status200OK)]
     public async Task<IActionResult> RevokeAsync([FromBody] RevokeTokenRequest request, CancellationToken cancellationToken)
     {
@@ -141,6 +143,7 @@ public class AuthController : BaseApiController
     /// <returns>GitHub 授权页面 URL</returns>
     [HttpGet("github/url")]
     [AllowAnonymous]
+    [EnableRateLimiting("auth-token")]
     [ProducesResponseType(typeof(ApiResult<GitHubAuthorizeDto>), StatusCodes.Status200OK)]
     public IActionResult GetGitHubAuthorizeUrl()
     {
@@ -154,7 +157,7 @@ public class AuthController : BaseApiController
         {
             HttpOnly = true,
             Secure = Request.IsHttps,
-            SameSite = Request.IsHttps ? SameSiteMode.None : SameSiteMode.Lax,
+            SameSite = SameSiteMode.Lax,
             MaxAge = TimeSpan.FromMinutes(10),
             Path = "/",
             IsEssential = true,
@@ -172,6 +175,7 @@ public class AuthController : BaseApiController
     /// <returns>双 Token 凭据与用户基本信息</returns>
     [HttpPost("github")]
     [AllowAnonymous]
+    [EnableRateLimiting("auth-login")]
     [ProducesResponseType(typeof(ApiResult<AuthTokenDto>), StatusCodes.Status200OK)]
     [ProducesResponseType(typeof(ApiResult<object>), StatusCodes.Status400BadRequest)]
     [ProducesResponseType(typeof(ApiResult<object>), StatusCodes.Status403Forbidden)]
@@ -203,7 +207,7 @@ public class AuthController : BaseApiController
         Response.Cookies.Delete(GitHubStateCookieName, new CookieOptions
         {
             Secure = Request.IsHttps,
-            SameSite = Request.IsHttps ? SameSiteMode.None : SameSiteMode.Lax,
+            SameSite = SameSiteMode.Lax,
             Path = "/",
         });
     }
@@ -213,9 +217,7 @@ public class AuthController : BaseApiController
         var timestamp = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var nonce = RandomNumberGenerator.GetHexString(16);
         var payload = $"{timestamp}_{nonce}";
-        var secret = _configuration["Identity:OAuthStateSecret"]
-            ?? _configuration["JwtSettings:Secret"]
-            ?? throw new InvalidOperationException("未配置 Identity:OAuthStateSecret 或 JwtSettings:Secret");
+        var secret = GetOAuthStateSecret();
         using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(secret));
         var signature = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(payload)));
         return $"{payload}_{signature}";
@@ -247,13 +249,26 @@ public class AuthController : BaseApiController
 
         var payload = $"{parts[0]}_{parts[1]}";
         var actualSignature = parts[2];
-        var secret = _configuration["Identity:OAuthStateSecret"]
-            ?? _configuration["JwtSettings:Secret"]
-            ?? throw new InvalidOperationException("未配置 Identity:OAuthStateSecret 或 JwtSettings:Secret");
+        var secret = GetOAuthStateSecret();
         using var hmac = new HMACSHA256(Encoding.UTF8.GetBytes(secret));
         var expectedSignature = Convert.ToHexString(hmac.ComputeHash(Encoding.UTF8.GetBytes(payload)));
 
         return FixedTimeEquals(expectedSignature, actualSignature);
+    }
+
+    private string GetOAuthStateSecret()
+    {
+        var oauthSecret = _configuration["Identity:OAuthStateSecret"];
+        var secret = !string.IsNullOrWhiteSpace(oauthSecret)
+            ? oauthSecret.Trim()
+            : _configuration["JwtSettings:Secret"];
+
+        if (string.IsNullOrWhiteSpace(secret))
+        {
+            throw new InvalidOperationException("未配置 Identity:OAuthStateSecret 或 JwtSettings:Secret");
+        }
+
+        return secret;
     }
 
     private static bool FixedTimeEquals(string expected, string actual)

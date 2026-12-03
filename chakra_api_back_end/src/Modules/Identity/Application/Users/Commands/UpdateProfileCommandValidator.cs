@@ -1,4 +1,5 @@
 using FluentValidation;
+using SharedKernel.Common;
 
 namespace Identity.Application.Users.Commands;
 
@@ -27,7 +28,10 @@ public sealed class UpdateProfileCommandValidator : AbstractValidator<UpdateProf
                 .MaximumLength(100).WithMessage("邮箱长度不能超过100个字符");
 
             RuleFor(x => x.Request.AvatarUrl)
-                .MaximumLength(500).WithMessage("头像链接长度不能超过500个字符");
+                .MaximumLength(500).WithMessage("头像链接长度不能超过500个字符")
+                .Must(UrlSafety.IsSafeHttpOrRelativePath)
+                .When(x => !string.IsNullOrWhiteSpace(x.Request.AvatarUrl))
+                .WithMessage("头像链接必须是安全的站内路径或 http(s):// 地址");
         });
     }
 }

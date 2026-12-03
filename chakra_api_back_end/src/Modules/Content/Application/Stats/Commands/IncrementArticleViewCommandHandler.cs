@@ -1,3 +1,4 @@
+using Content.Domain.Enums;
 using Content.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
@@ -38,10 +39,15 @@ public sealed class IncrementArticleViewCommandHandler : ICommandHandler<Increme
             return;
         }
 
+        if (!VisitorIdentity.TryAcquirePerIpVisitorSlot(_cache, "view", request.ArticleId, request.ClientIp, visitorKey))
+        {
+            return;
+        }
+
         if (_dbContext.Database.ProviderName == "Microsoft.EntityFrameworkCore.InMemory")
         {
             var article = await _dbContext.Articles.FirstOrDefaultAsync(
-                a => a.Id == request.ArticleId && !a.IsDeleted,
+                a => a.Id == request.ArticleId && !a.IsDeleted && a.Status == ArticleStatus.Published,
                 cancellationToken);
             if (article == null)
             {
@@ -53,9 +59,9 @@ public sealed class IncrementArticleViewCommandHandler : ICommandHandler<Increme
         }
         else
         {
-            // 原子单列递增：避免将几十 KB 正文加载到内存，避免 ChangeTracker 开销，且不污染 updated_at
+            // 原子单列递增：仅允许已发布且未软删除的文章计入阅读量，避免探测与污染草稿
             var rowsAffected = await _dbContext.Articles
-                .Where(a => a.Id == request.ArticleId && !a.IsDeleted)
+                .Where(a => a.Id == request.ArticleId && !a.IsDeleted && a.Status == ArticleStatus.Published)
                 .ExecuteUpdateAsync(
                     setters => setters.SetProperty(a => a.Views, a => a.Views + 1),
                     cancellationToken);

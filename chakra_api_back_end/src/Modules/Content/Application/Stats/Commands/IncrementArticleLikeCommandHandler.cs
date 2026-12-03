@@ -1,6 +1,8 @@
 using Content.Domain.Entities;
+using Content.Domain.Enums;
 using Content.Infrastructure.Data;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Npgsql;
 using SharedKernel.Application.CQRS;
 using SharedKernel.Application.Exceptions;
@@ -13,14 +15,17 @@ namespace Content.Application.Stats.Commands;
 public sealed class IncrementArticleLikeCommandHandler : ICommandHandler<IncrementArticleLikeCommand>
 {
     private readonly BlogDbContext _dbContext;
+    private readonly IMemoryCache? _cache;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="IncrementArticleLikeCommandHandler"/> class.
     /// </summary>
     /// <param name="dbContext">数据库上下文</param>
-    public IncrementArticleLikeCommandHandler(BlogDbContext dbContext)
+    /// <param name="cache">可选内存缓存（用于限制单 IP 伪造大量访客标识）</param>
+    public IncrementArticleLikeCommandHandler(BlogDbContext dbContext, IMemoryCache? cache = null)
     {
         _dbContext = dbContext;
+        _cache = cache;
     }
 
     /// <inheritdoc />
@@ -36,13 +41,20 @@ public sealed class IncrementArticleLikeCommandHandler : ICommandHandler<Increme
             return;
         }
 
-        // 2. 更新点赞关系与文章计数
+        // 2. 更新点赞关系与文章计数（仅限已发布且未软删除的文章）
         if (_dbContext.Database.ProviderName == "Microsoft.EntityFrameworkCore.InMemory")
         {
-            var article = await _dbContext.Articles.FirstOrDefaultAsync(a => a.Id == request.ArticleId && !a.IsDeleted, cancellationToken);
+            var article = await _dbContext.Articles.FirstOrDefaultAsync(
+                a => a.Id == request.ArticleId && !a.IsDeleted && a.Status == ArticleStatus.Published,
+                cancellationToken);
             if (article == null)
             {
                 throw new NotFoundException("Article", request.ArticleId);
+            }
+
+            if (!VisitorIdentity.TryAcquirePerIpVisitorSlot(_cache, "like", request.ArticleId, request.ClientIp, visitorKey))
+            {
+                throw new BusinessException("当前网络点赞操作过于频繁，请稍后再试", 429);
             }
 
             article.IncrementLikes();
@@ -52,10 +64,15 @@ public sealed class IncrementArticleLikeCommandHandler : ICommandHandler<Increme
         }
 
         var articleExists = await _dbContext.Articles
-            .AnyAsync(a => a.Id == request.ArticleId && !a.IsDeleted, cancellationToken);
+            .AnyAsync(a => a.Id == request.ArticleId && !a.IsDeleted && a.Status == ArticleStatus.Published, cancellationToken);
         if (!articleExists)
         {
             throw new NotFoundException("Article", request.ArticleId);
+        }
+
+        if (!VisitorIdentity.TryAcquirePerIpVisitorSlot(_cache, "like", request.ArticleId, request.ClientIp, visitorKey))
+        {
+            throw new BusinessException("当前网络点赞操作过于频繁，请稍后再试", 429);
         }
 
         await using var transaction = await _dbContext.Database.BeginTransactionAsync(cancellationToken);
@@ -71,7 +88,7 @@ public sealed class IncrementArticleLikeCommandHandler : ICommandHandler<Increme
         }
 
         var rowsAffected = await _dbContext.Articles
-            .Where(a => a.Id == request.ArticleId && !a.IsDeleted)
+            .Where(a => a.Id == request.ArticleId && !a.IsDeleted && a.Status == ArticleStatus.Published)
             .ExecuteUpdateAsync(
                 setters => setters.SetProperty(a => a.Likes, a => a.Likes + 1),
                 cancellationToken);

@@ -140,7 +140,8 @@ public class User : Entity, IAggregateRoot
     /// <param name="nickname">从 GitHub 拉取的昵称</param>
     public void BindGithub(string githubId, string? avatarUrl = null, string? nickname = null)
     {
-        if (Username == "admin")
+        if (string.Equals(Username, "admin", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(Role, RoleNames.Admin, StringComparison.OrdinalIgnoreCase))
         {
             throw new InvalidOperationException("超级管理员账号禁止绑定第三方账号");
         }

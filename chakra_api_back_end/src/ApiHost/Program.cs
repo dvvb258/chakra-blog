@@ -158,11 +158,13 @@ public class Program
                 {
                     var userIdValue = context.Principal?.FindFirstValue(ClaimTypes.NameIdentifier);
                     var role = context.Principal?.FindFirstValue(ClaimTypes.Role);
+                    var issuedAtClaim = context.Principal?.FindFirstValue(Identity.Application.Common.UserAccessCacheKeys.IssuedTimestampClaim);
+                    long? tokenIssuedAtMs = long.TryParse(issuedAtClaim, out var parsedTs) ? parsedTs : null;
                     var validator = context.HttpContext.RequestServices.GetRequiredService<IUserAccessValidator>();
 
                     if (!long.TryParse(userIdValue, out var userId) ||
                         string.IsNullOrWhiteSpace(role) ||
-                        !await validator.IsAccessAllowedAsync(userId, role, context.HttpContext.RequestAborted))
+                        !await validator.IsAccessAllowedAsync(userId, role, tokenIssuedAtMs, context.HttpContext.RequestAborted))
                     {
                         context.Fail("用户已停用、删除或角色已变更");
                     }
@@ -284,6 +286,17 @@ public class Program
                         QueueLimit = 0,
                     }));
 
+            // 令牌刷新与 OAuth 引导策略：每个 IP 每分钟最多 30 次
+            options.AddPolicy("auth-token", httpContext =>
+                RateLimitPartition.GetFixedWindowLimiter(
+                    httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    _ => new FixedWindowRateLimiterOptions
+                    {
+                        PermitLimit = 30,
+                        Window = TimeSpan.FromMinutes(1),
+                        QueueLimit = 0,
+                    }));
+
             // 统计防刷量策略：每个 IP 每分钟最多 60 次
             options.AddPolicy("stats-visit", httpContext =>
                 RateLimitPartition.GetSlidingWindowLimiter(
@@ -293,6 +306,18 @@ public class Program
                         PermitLimit = 60,
                         Window = TimeSpan.FromMinutes(1),
                         SegmentsPerWindow = 6,
+                        QueueLimit = 0,
+                    }));
+
+            // 文章阅读与点赞变更限流：每个 IP 每分钟最多 20 次
+            options.AddPolicy("stats-mutation", httpContext =>
+                RateLimitPartition.GetSlidingWindowLimiter(
+                    httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
+                    _ => new SlidingWindowRateLimiterOptions
+                    {
+                        PermitLimit = 20,
+                        Window = TimeSpan.FromMinutes(1),
+                        SegmentsPerWindow = 4,
                         QueueLimit = 0,
                     }));
         });

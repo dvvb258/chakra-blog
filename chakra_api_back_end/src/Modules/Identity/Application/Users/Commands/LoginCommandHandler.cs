@@ -51,7 +51,7 @@ public sealed class LoginCommandHandler : ICommandHandler<LoginCommand, AuthToke
                 u => u.Username == normalizedAccount || (u.Email != null && u.Email == normalizedAccount),
                 cancellationToken);
 
-        if (user is null)
+        if (user is null || !user.VerifyPassword(request.Password, _passwordHasher))
         {
             throw new BusinessException("账号或密码错误", 401);
         }
@@ -59,12 +59,6 @@ public sealed class LoginCommandHandler : ICommandHandler<LoginCommand, AuthToke
         if (!user.IsActive)
         {
             throw new BusinessException("当前账号已被禁用，请联系管理员", 403);
-        }
-
-        // 2. 校验密码
-        if (!user.VerifyPassword(request.Password, _passwordHasher))
-        {
-            throw new BusinessException("账号或密码错误", 401);
         }
 
         // 3. 记录登录时间

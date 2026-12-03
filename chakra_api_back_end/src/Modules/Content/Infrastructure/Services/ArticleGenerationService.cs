@@ -8,6 +8,7 @@ using Microsoft.Extensions.AI;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using ReverseMarkdown;
+using SharedKernel.Common;
 using SharedKernel.Constants;
 using StackExchange.Redis;
 using System.Security.Cryptography;
@@ -65,14 +66,19 @@ public class ArticleGenerationService : IArticleGenerationService
     public async Task<bool> GenerateArticleAsync(CancellationToken cancellationToken = default)
     {
         // 1. 并行读取所有 RSS 源，收集文章标题和链接
-        var httpClient = _httpClientFactory.CreateClient();
+        var httpClient = _httpClientFactory.CreateClient("article-fetcher");
         httpClient.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible; ArticleBot/1.0)");
 
         // (Title, Link, EmbeddedHtml, PublishDate)
         static IEnumerable<(string Title, string Link, string EmbeddedHtml, DateTimeOffset PublishDate)> ParseFeed(string xml)
         {
             using var stringReader = new StringReader(xml);
-            using var xmlReader = XmlReader.Create(stringReader);
+            var xmlSettings = new XmlReaderSettings
+            {
+                DtdProcessing = DtdProcessing.Prohibit,
+                XmlResolver = null,
+            };
+            using var xmlReader = XmlReader.Create(stringReader, xmlSettings);
             var feed = SyndicationFeed.Load(xmlReader);
             foreach (var item in feed.Items)
             {
@@ -100,7 +106,7 @@ public class ArticleGenerationService : IArticleGenerationService
         {
             try
             {
-                var xml = await httpClient.GetStringAsync(rssUrl, cancellationToken);
+                var xml = await FetchBoundedPublicStringAsync(httpClient, rssUrl, cancellationToken);
                 return ParseFeed(xml).ToList();
             }
             catch (Exception ex)
@@ -178,7 +184,7 @@ public class ArticleGenerationService : IArticleGenerationService
             {
                 try
                 {
-                    html = await httpClient.GetStringAsync(selected.Value.Link, cancellationToken);
+                    html = await FetchBoundedPublicStringAsync(httpClient, selected.Value.Link, cancellationToken);
                 }
                 catch (Exception ex)
                 {
@@ -410,6 +416,96 @@ public class ArticleGenerationService : IArticleGenerationService
                 }
             }
         }
+    }
+
+    private const int MaxFetchBytes = 5 * 1024 * 1024;
+    private const int MaxRedirects = 3;
+
+    private static async Task<string> FetchBoundedPublicStringAsync(
+        HttpClient httpClient,
+        string rawUrl,
+        CancellationToken cancellationToken)
+    {
+        var currentUrl = rawUrl;
+
+        for (var hop = 0; hop <= MaxRedirects; hop++)
+        {
+            if (!UrlSafety.TryValidatePublicHttpUrl(currentUrl, out var uri) || uri is null)
+            {
+                throw new InvalidOperationException($"已拦截非公网或非法的出站抓取地址: {currentUrl}");
+            }
+
+            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            timeoutCts.CancelAfter(TimeSpan.FromSeconds(15));
+
+            using var request = new HttpRequestMessage(HttpMethod.Get, uri);
+            using var response = await httpClient.SendAsync(
+                request,
+                HttpCompletionOption.ResponseHeadersRead,
+                timeoutCts.Token);
+
+            var statusCode = (int)response.StatusCode;
+            if (statusCode is >= 300 and < 400 && response.Headers.Location is not null)
+            {
+                if (hop == MaxRedirects)
+                {
+                    throw new HttpRequestException($"抓取出站地址重定向次数超过限制 ({MaxRedirects}): {rawUrl}");
+                }
+
+                var nextUri = response.Headers.Location.IsAbsoluteUri
+                    ? response.Headers.Location
+                    : new Uri(uri, response.Headers.Location);
+                currentUrl = nextUri.ToString();
+                continue;
+            }
+
+            response.EnsureSuccessStatusCode();
+
+            if (response.Content.Headers.ContentLength > MaxFetchBytes)
+            {
+                throw new InvalidOperationException($"出站响应体积超过安全上限 ({MaxFetchBytes} bytes): {currentUrl}");
+            }
+
+            await using var stream = await response.Content.ReadAsStreamAsync(timeoutCts.Token);
+            using var memory = new MemoryStream();
+            var buffer = new byte[16 * 1024];
+            var totalBytes = 0;
+
+            while (true)
+            {
+                var read = await stream.ReadAsync(buffer.AsMemory(0, buffer.Length), timeoutCts.Token);
+                if (read == 0)
+                {
+                    break;
+                }
+
+                totalBytes += read;
+                if (totalBytes > MaxFetchBytes)
+                {
+                    throw new InvalidOperationException($"出站响应体超过安全读取上限 ({MaxFetchBytes} bytes): {currentUrl}");
+                }
+
+                await memory.WriteAsync(buffer.AsMemory(0, read), timeoutCts.Token);
+            }
+
+            var encoding = Encoding.UTF8;
+            var charSet = response.Content.Headers.ContentType?.CharSet?.Trim('"', ' ');
+            if (!string.IsNullOrWhiteSpace(charSet))
+            {
+                try
+                {
+                    encoding = Encoding.GetEncoding(charSet);
+                }
+                catch (ArgumentException)
+                {
+                    encoding = Encoding.UTF8;
+                }
+            }
+
+            return encoding.GetString(memory.GetBuffer(), 0, (int)memory.Length);
+        }
+
+        throw new InvalidOperationException($"未能完成出站抓取: {rawUrl}");
     }
 
     /// <summary>

@@ -29,7 +29,7 @@ public class StatsController : BaseApiController
     /// <param name="id">文章ID</param>
     /// <param name="cancellationToken">取消令牌</param>
     [HttpPost("articles/{id:long}/view")]
-    [EnableRateLimiting("stats-visit")]
+    [EnableRateLimiting("stats-mutation")]
     public async Task<IActionResult> IncrementArticleViewAsync(long id, CancellationToken cancellationToken)
     {
         var clientIp = HttpContext.Connection.RemoteIpAddress?.ToString();
@@ -44,7 +44,7 @@ public class StatsController : BaseApiController
     /// <param name="id">文章ID</param>
     /// <param name="cancellationToken">取消令牌</param>
     [HttpPost("articles/{id:long}/like")]
-    [EnableRateLimiting("stats-visit")]
+    [EnableRateLimiting("stats-mutation")]
     public async Task<IActionResult> IncrementArticleLikeAsync(long id, CancellationToken cancellationToken)
     {
         var clientIp = HttpContext.Connection.RemoteIpAddress?.ToString();
@@ -59,7 +59,7 @@ public class StatsController : BaseApiController
     /// <param name="id">文章ID</param>
     /// <param name="cancellationToken">取消令牌</param>
     [HttpDelete("articles/{id:long}/like")]
-    [EnableRateLimiting("stats-visit")]
+    [EnableRateLimiting("stats-mutation")]
     public async Task<IActionResult> DecrementArticleLikeAsync(long id, CancellationToken cancellationToken)
     {
         var clientIp = HttpContext.Connection.RemoteIpAddress?.ToString();

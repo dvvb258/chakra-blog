@@ -15,4 +15,7 @@ namespace Identity.Application.Users.Commands;
 public sealed record LoginCommand(
     string Account,
     string Password,
-    string? IpAddress = null) : ICommand<AuthTokenDto>;
+    string? IpAddress = null) : ICommand<AuthTokenDto>, IAuditableAccountRequest
+{
+    string? IAuditableAccountRequest.AuditAccount => Account;
+}

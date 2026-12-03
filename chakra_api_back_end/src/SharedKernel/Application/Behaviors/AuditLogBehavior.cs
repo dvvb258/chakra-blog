@@ -59,10 +59,12 @@ public class AuditLogBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest,
         var stopwatch = Stopwatch.StartNew();
         bool isSuccess = true;
         string? errorMessage = null;
+        TResponse? response = default;
 
         try
         {
-            return await next();
+            response = await next();
+            return response;
         }
         catch (Exception ex)
         {
@@ -74,11 +76,36 @@ public class AuditLogBehavior<TRequest, TResponse> : IPipelineBehavior<TRequest,
         {
             stopwatch.Stop();
 
+            long? userId = _currentUser.IsAuthenticated && _currentUser.UserId > 0 ? _currentUser.UserId : null;
+            string? username = _currentUser.IsAuthenticated && !string.IsNullOrWhiteSpace(_currentUser.Username)
+                ? _currentUser.Username
+                : null;
+
+            // 登录类匿名接口执行前尚无 JWT 上下文：成功时从认证响应回填真实用户，失败时回填非敏感登录账号名
+            if (response is IAuditableAuthResult authResult)
+            {
+                if (userId is null && authResult.AuditUserId > 0)
+                {
+                    userId = authResult.AuditUserId;
+                }
+
+                if (string.IsNullOrWhiteSpace(username) && !string.IsNullOrWhiteSpace(authResult.AuditUsername))
+                {
+                    username = authResult.AuditUsername;
+                }
+            }
+            else if (string.IsNullOrWhiteSpace(username)
+                     && request is IAuditableAccountRequest accountRequest
+                     && !string.IsNullOrWhiteSpace(accountRequest.AuditAccount))
+            {
+                username = accountRequest.AuditAccount.Trim();
+            }
+
             // 构造审计日志并无阻塞压入内存通道（写入为内存操作，实际耗时远低于 DurationMs 记录的毫秒精度）
             var entry = new AuditLogEntry
             {
-                UserId = _currentUser.IsAuthenticated && _currentUser.UserId > 0 ? _currentUser.UserId : null,
-                Username = _currentUser.IsAuthenticated && !string.IsNullOrWhiteSpace(_currentUser.Username) ? _currentUser.Username : null,
+                UserId = userId,
+                Username = username,
                 Module = module,
                 Action = action,
                 Method = method,

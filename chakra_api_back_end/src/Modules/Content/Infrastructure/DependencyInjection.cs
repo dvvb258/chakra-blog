@@ -14,6 +14,8 @@ using Microsoft.Extensions.Logging;
 using OpenAI;
 using StackExchange.Redis;
 using System.ClientModel;
+using System.Net;
+using System.Net.Sockets;
 
 namespace Content.Infrastructure;
 
@@ -46,8 +48,44 @@ public static class DependencyInjection
                    .UseSnakeCaseNamingConvention();
         });
 
-        // HTTP 客户端
+        // HTTP 客户端（article-fetcher 禁用自动重定向并在 TCP 连接前阻断私网/回环/元数据地址）
         services.AddHttpClient();
+        services.AddHttpClient("article-fetcher", client =>
+        {
+            client.Timeout = TimeSpan.FromSeconds(15);
+            client.DefaultRequestHeaders.UserAgent.ParseAdd("Mozilla/5.0 (compatible; ArticleBot/1.0)");
+        })
+        .ConfigurePrimaryHttpMessageHandler(() => new SocketsHttpHandler
+        {
+            AllowAutoRedirect = false,
+            ConnectCallback = async (context, cancellationToken) =>
+            {
+                var host = context.DnsEndPoint.Host;
+                var addresses = await Dns.GetHostAddressesAsync(host, cancellationToken);
+                var publicAddress = addresses.FirstOrDefault(
+                    address => !SharedKernel.Common.UrlSafety.IsPrivateOrReservedIpAddress(address));
+
+                if (publicAddress is null)
+                {
+                    throw new HttpRequestException($"已拦截对非公网主机 [{host}] 的出站请求");
+                }
+
+                var socket = new Socket(publicAddress.AddressFamily, SocketType.Stream, ProtocolType.Tcp)
+                {
+                    NoDelay = true,
+                };
+                try
+                {
+                    await socket.ConnectAsync(new IPEndPoint(publicAddress, context.DnsEndPoint.Port), cancellationToken);
+                    return new NetworkStream(socket, ownsSocket: true);
+                }
+                catch
+                {
+                    socket.Dispose();
+                    throw;
+                }
+            },
+        });
 
         // 注册 Dapper 连接工厂（读操作）
         services.AddSingleton<IContentDbConnectionFactory>(new NpgsqlConnectionFactory(connectionString));

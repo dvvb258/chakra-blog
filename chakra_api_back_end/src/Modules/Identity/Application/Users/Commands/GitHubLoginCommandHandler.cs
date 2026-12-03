@@ -66,7 +66,8 @@ public sealed class GitHubLoginCommandHandler : ICommandHandler<GitHubLoginComma
         if (user != null)
         {
             // 超级管理员账号绝对禁止第三方登录
-            if (user.Username == "admin")
+            if (string.Equals(user.Username, "admin", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(user.Role, SharedKernel.Constants.RoleNames.Admin, StringComparison.OrdinalIgnoreCase))
             {
                 throw new BusinessException("系统超级管理员禁止通过第三方平台登录", 403);
             }
