@@ -29,7 +29,7 @@ import ArticleNavigation from '@/components/articles/ArticleNavigation'
 import ReadingProgressBar from '@/components/ui/ReadingProgressBar'
 import { extractHeadings } from '@/lib/markdown'
 import { defaultSiteConfig } from '@/config/site'
-import { buildCanonicalUrl, buildSiteAlternates, getSiteConfig } from '@/lib/site-config'
+import { buildCanonicalUrl, buildSiteAlternates, getSiteConfig, toAbsoluteSiteUrl } from '@/lib/site-config'
 import { serializeJsonLd } from '@/lib/structuredData'
 
 interface PageProps {
@@ -70,7 +70,7 @@ export async function generateMetadata({ params }: PageProps): Promise<Metadata>
         url: canonicalUrl,
         publishedTime: article.publishedAt || article.createdAt,
         authors: [article.author || config.name],
-        images: [{ url: resolveCoverImage(article.coverImage) }],
+        images: [{ url: toAbsoluteSiteUrl(config, resolveCoverImage(article.coverImage)) }],
       },
     }
   } catch {
@@ -161,7 +161,7 @@ async function ArticleMainContentAsync({ id }: { id: string }) {
       '@type': 'WebPage',
       '@id': canonicalUrl,
     },
-    image: resolveCoverImage(article.coverImage),
+    image: toAbsoluteSiteUrl(config, resolveCoverImage(article.coverImage)),
     datePublished: article.publishedAt || article.createdAt,
     author: {
       '@type': 'Person',
@@ -172,7 +172,7 @@ async function ArticleMainContentAsync({ id }: { id: string }) {
       name: config.name,
       logo: {
         '@type': 'ImageObject',
-        url: config.avatar,
+        url: toAbsoluteSiteUrl(config, resolveSafeImageUrl(config.avatar, defaultSiteConfig.avatar)),
       },
     },
   }

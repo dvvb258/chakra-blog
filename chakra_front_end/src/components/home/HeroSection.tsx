@@ -60,17 +60,19 @@ export default function HeroSection() {
               </Link>
 
               {/* GitHub 外部入口 */}
-              <div className="flex items-center gap-1.5 ml-auto">
-                <a
-                  href={siteConfig.socials.github}
-                  target="_blank"
-                  rel="noopener noreferrer"
-                  className="p-2.5 rounded-xl bg-theme-surface/80 hover:bg-theme-surface text-slate-600 dark:text-slate-300 hover:text-theme-primary border border-theme-border/60 hover:border-theme-primary shadow-2xs transition-colors"
-                  title="GitHub"
-                >
-                  <Github className="w-4 h-4" />
-                </a>
-              </div>
+              {siteConfig.socials?.github?.trim() ? (
+                <div className="flex items-center gap-1.5 ml-auto">
+                  <a
+                    href={siteConfig.socials.github}
+                    target="_blank"
+                    rel="noopener noreferrer"
+                    className="p-2.5 rounded-xl bg-theme-surface/80 hover:bg-theme-surface text-slate-600 dark:text-slate-300 hover:text-theme-primary border border-theme-border/60 hover:border-theme-primary shadow-2xs transition-colors"
+                    title="GitHub"
+                  >
+                    <Github className="w-4 h-4" />
+                  </a>
+                </div>
+              ) : null}
             </div>
           </div>
 

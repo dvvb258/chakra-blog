@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useEffect, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import Image from 'next/image'
 import { ArrowUp } from 'lucide-react'
 import { defaultSiteConfig, siteConfig } from '@/config/site'
@@ -16,6 +16,15 @@ export default function BackToTop() {
   const [visible, setVisible] = useState(false)
   const [isTeleporting, setIsTeleporting] = useState(false)
   const [isLanding, setIsLanding] = useState(false)
+  const teleportTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const landingTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (teleportTimerRef.current) clearTimeout(teleportTimerRef.current)
+      if (landingTimerRef.current) clearTimeout(landingTimerRef.current)
+    }
+  }, [])
 
   useEffect(() => {
     const handleScroll = () => {
@@ -40,12 +49,14 @@ export default function BackToTop() {
     })
 
     // 420ms 苦无冲上云霄后，进入上方降落着陆阶段
-    setTimeout(() => {
+    if (teleportTimerRef.current) clearTimeout(teleportTimerRef.current)
+    if (landingTimerRef.current) clearTimeout(landingTimerRef.current)
+    teleportTimerRef.current = setTimeout(() => {
       setIsTeleporting(false)
       setIsLanding(true)
 
       // 600ms 着陆弹簧回弹结束，页面已在顶部，随后平滑淡出
-      setTimeout(() => {
+      landingTimerRef.current = setTimeout(() => {
         setIsLanding(false)
         if (window.scrollY <= 200) {
           setVisible(false)

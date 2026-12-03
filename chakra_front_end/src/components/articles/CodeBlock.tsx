@@ -1,6 +1,6 @@
 'use client'
 
-import React, { useState, useMemo } from 'react'
+import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Copy } from 'lucide-react'
 import Prism from 'prismjs'
 import { siteConfig } from '@/config/site'
@@ -117,6 +117,13 @@ const LANGUAGE_LABELS: Record<string, string> = {
 
 export default function CodeBlock({ language = 'text', code }: CodeBlockProps) {
   const [copied, setCopied] = useState(false)
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+
+  useEffect(() => {
+    return () => {
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+    }
+  }, [])
 
   // 规范化语言别名
   const normalizedLang = language.toLowerCase().trim()
@@ -143,7 +150,8 @@ export default function CodeBlock({ language = 'text', code }: CodeBlockProps) {
     try {
       await navigator.clipboard.writeText(code)
       setCopied(true)
-      setTimeout(() => setCopied(false), 2000)
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current)
+      copyTimerRef.current = setTimeout(() => setCopied(false), 2000)
     } catch {
       // 降级处理
     }

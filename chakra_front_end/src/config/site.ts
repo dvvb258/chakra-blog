@@ -42,14 +42,14 @@ export const defaultSiteConfig = {
   description: '技术博客分享',
   keywords: ['.NET', 'C#', '微服务', 'AI Agent'],
 
-  // 头像与默认封面
-  avatar: '/images/naruto/akatsuki-avatar.webp',
+  // 头像与默认封面（tech 预设默认使用通用技术视觉资产，anime 预设自动叠加专属资产）
+  avatar: '/images/tech/default-avatar.svg',
   favicon: '/favicon.svg',
-  defaultCover: '/images/naruto/cover-konoha.webp',
+  defaultCover: '/images/tech/default-cover.svg',
 
   // 站点展示文案
   workshopName: '技术空间',
-  quote: '木叶飞舞之处，火亦生生不息',
+  quote: '专注系统架构、工程实践与清晰表达',
   stationStatus: '在线运行',
   footerMotto: '所有的奇迹，都始于日常的专注',
   poweredBy: 'Powered by Chakra (.NET 10 & Next.js 15)',
@@ -57,7 +57,7 @@ export const defaultSiteConfig = {
   // 博主信息
   authorSubtitle: 'Chakra 博主',
   authorIntro: 'C#、微服务、Agent等架构实践。',
-  wisdom: '放下助人情结,尊重他人命运',
+  wisdom: '专注技术本质，追求优雅架构',
 
   // 首页首屏文案
   hero: {
@@ -83,7 +83,7 @@ export const defaultSiteConfig = {
     systemAssurance: 'AI 辅助撰写为可选功能，默认关闭',
     skills: [
       {
-        element: '火遁 · 核心架构',
+        element: '01 · 后端架构',
         value: '.NET 10 / C#',
         iconName: 'Flame',
         color: 'text-amber-500',
@@ -91,7 +91,7 @@ export const defaultSiteConfig = {
         desc: 'Vertical Slice CQRS + MediatR 读写分离架构',
       },
       {
-        element: '水遁 · 前端架构',
+        element: '02 · 前端工程',
         value: 'Next.js 15 & React 19',
         iconName: 'Waves',
         color: 'text-sky-500',
@@ -99,7 +99,7 @@ export const defaultSiteConfig = {
         desc: 'App Router 流式渲染 + 响应式现代界面交互',
       },
       {
-        element: '雷遁 · 部署方式',
+        element: '03 · 容器交付',
         value: 'Docker Compose',
         iconName: 'Zap',
         color: 'text-cyan-500',
@@ -107,7 +107,7 @@ export const defaultSiteConfig = {
         desc: '全栈容器化部署，资源需求以实际负载测试为准',
       },
       {
-        element: '土遁 · 存储方式',
+        element: '04 · 数据存储',
         value: 'PostgreSQL & Redis',
         iconName: 'Mountain',
         color: 'text-yellow-600',
@@ -115,7 +115,7 @@ export const defaultSiteConfig = {
         desc: 'ACID 关系型权威存储 + 高性能分布式缓存',
       },
       {
-        element: '风遁 · 通信协议',
+        element: '05 · 通信契约',
         value: 'HTTP & JSON API',
         iconName: 'Wind',
         color: 'text-emerald-500',
@@ -123,7 +123,7 @@ export const defaultSiteConfig = {
         desc: '统一响应契约与服务端、浏览器双通道请求',
       },
       {
-        element: '阴阳遁 · AI生态',
+        element: '06 · 智能辅助',
         value: 'LLM 内容辅助',
         iconName: 'Sparkles',
         color: 'text-purple-500',
@@ -137,7 +137,7 @@ export const defaultSiteConfig = {
   startupLoader: {
     title: 'CONNECTING...',
     subtitle: '加载中..',
-    icon: '/images/naruto/akatsuki-avatar.webp',
+    icon: '/images/tech/default-avatar.svg',
   },
 
   // 首页角色交互配置
@@ -190,6 +190,89 @@ export const defaultSiteConfig = {
 export type SiteConfig = typeof defaultSiteConfig
 
 /**
+ * 动漫特色预设 (themePreset === 'anime') 的默认视觉与彩蛋配置；
+ * 仅在站点主题为 'anime' 且对应字段未被自定义覆盖时生效，确保默认 'tech' 模式完全纯净。
+ */
+export const ANIME_PRESET_DEFAULTS: Record<string, unknown> = {
+  avatar: '/images/naruto/akatsuki-avatar.webp',
+  defaultCover: '/images/naruto/cover-konoha.webp',
+  quote: '木叶飞舞之处，火亦生生不息',
+  about: {
+    skills: [
+      {
+        element: '火遁 · 核心架构',
+        value: '.NET 10 / C#',
+        iconName: 'Flame',
+        color: 'text-amber-500',
+        bg: 'bg-amber-500/10',
+        desc: 'Vertical Slice CQRS + MediatR 读写分离架构',
+      },
+      {
+        element: '水遁 · 前端架构',
+        value: 'Next.js 15 & React 19',
+        iconName: 'Waves',
+        color: 'text-sky-500',
+        bg: 'bg-sky-500/10',
+        desc: 'App Router 流式渲染 + 响应式现代界面交互',
+      },
+      {
+        element: '雷遁 · 部署方式',
+        value: 'Docker Compose',
+        iconName: 'Zap',
+        color: 'text-cyan-500',
+        bg: 'bg-cyan-500/10',
+        desc: '全栈容器化部署，资源需求以实际负载测试为准',
+      },
+      {
+        element: '土遁 · 存储方式',
+        value: 'PostgreSQL & Redis',
+        iconName: 'Mountain',
+        color: 'text-yellow-600',
+        bg: 'bg-yellow-600/10',
+        desc: 'ACID 关系型权威存储 + 高性能分布式缓存',
+      },
+      {
+        element: '风遁 · 通信协议',
+        value: 'HTTP & JSON API',
+        iconName: 'Wind',
+        color: 'text-emerald-500',
+        bg: 'bg-emerald-500/10',
+        desc: '统一响应契约与服务端、浏览器双通道请求',
+      },
+      {
+        element: '阴阳遁 · AI生态',
+        value: 'LLM 内容辅助',
+        iconName: 'Sparkles',
+        color: 'text-purple-500',
+        bg: 'bg-purple-500/10',
+        desc: 'OpenAI 兼容接口与可选 RSS 技术文章辅助撰写',
+      },
+    ],
+  },
+  startupLoader: {
+    icon: '/images/naruto/akatsuki-avatar.webp',
+  },
+}
+
+/**
+ * 基于基础默认值、主题预设与数据库覆盖项合成完整站点配置
+ */
+export function resolveSiteConfigWithOverrides(overrides?: unknown): SiteConfig {
+  const patch = isPlainObject(overrides) ? overrides : {}
+  const targetPreset =
+    patch.themePreset === 'anime' || patch.themePreset === 'tech'
+      ? patch.themePreset
+      : defaultSiteConfig.themePreset
+
+  const presetBase =
+    targetPreset === 'anime'
+      ? mergeSiteConfig<SiteConfig>(defaultSiteConfig, ANIME_PRESET_DEFAULTS)
+      : defaultSiteConfig
+
+  return mergeSiteConfig<SiteConfig>(presetBase, patch)
+}
+
+/**
  * 站点配置覆盖项（仅需包含要覆盖的字段，可任意层级）
  */
 export type SiteConfigOverrides = Record<string, unknown>
@@ -232,7 +315,7 @@ let serverSiteConfig: SiteConfig | null = null
  * 应用数据库中的配置覆盖项（仅服务端调用）
  */
 export function applySiteConfig(overrides?: unknown): SiteConfig {
-  serverSiteConfig = mergeSiteConfig<SiteConfig>(defaultSiteConfig, overrides ?? {})
+  serverSiteConfig = resolveSiteConfigWithOverrides(overrides)
   return serverSiteConfig
 }
 

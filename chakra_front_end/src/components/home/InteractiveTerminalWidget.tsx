@@ -136,8 +136,8 @@ function InteractiveTerminalWidget() {
       case 'contact':
         responseNode = (
           <div className="text-purple-300 space-y-0.5">
-            <div>GitHub: {siteConfig.socials.github}</div>
-            <div>Email : {siteConfig.socials.email}</div>
+            <div>GitHub: {siteConfig.socials?.github?.trim() || '未配置'}</div>
+            <div>Email : {siteConfig.socials?.email?.trim() || '未配置'}</div>
           </div>
         )
         break

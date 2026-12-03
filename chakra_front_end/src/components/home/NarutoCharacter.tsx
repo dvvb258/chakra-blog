@@ -17,6 +17,8 @@ export default function NarutoCharacter() {
   const sceneRef = useRef<HTMLDivElement>(null)
   const jutsuFadeTimerRef = useRef<NodeJS.Timeout | null>(null)
   const jutsuEndTimerRef = useRef<NodeJS.Timeout | null>(null)
+  const shakeTimerRef = useRef<NodeJS.Timeout | null>(null)
+  const flashTimerRef = useRef<NodeJS.Timeout | null>(null)
 
   const [, setPulseCount] = useState(0)
   // 忍术生命周期状态：'idle' (待机) -> 'active' (爆发) -> 'fading' (坍缩消散)
@@ -28,13 +30,22 @@ export default function NarutoCharacter() {
     setMounted(true)
   }, [])
 
-  // 主题切换时清理所有正在进行的忍术计时器
+  // 主题切换与组件卸载时清理所有正在进行的忍术计时器
   useEffect(() => {
     setJutsuPhase('idle')
     setIsShaking(false)
     setIsFlashing(false)
     if (jutsuFadeTimerRef.current) clearTimeout(jutsuFadeTimerRef.current)
     if (jutsuEndTimerRef.current) clearTimeout(jutsuEndTimerRef.current)
+    if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current)
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current)
+
+    return () => {
+      if (jutsuFadeTimerRef.current) clearTimeout(jutsuFadeTimerRef.current)
+      if (jutsuEndTimerRef.current) clearTimeout(jutsuEndTimerRef.current)
+      if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current)
+      if (flashTimerRef.current) clearTimeout(flashTimerRef.current)
+    }
   }, [resolvedTheme])
 
   // 鼠标移动 3D 视差追踪跟随
@@ -59,13 +70,15 @@ export default function NarutoCharacter() {
     setIsShaking(true)
 
     // 暗色佐助触发雷光照亮全屏频闪
+    if (flashTimerRef.current) clearTimeout(flashTimerRef.current)
     if (isDark) {
       setIsFlashing(true)
-      setTimeout(() => setIsFlashing(false), 450)
+      flashTimerRef.current = setTimeout(() => setIsFlashing(false), 450)
     }
 
     // 震动动画 450ms 结束
-    setTimeout(() => {
+    if (shakeTimerRef.current) clearTimeout(shakeTimerRef.current)
+    shakeTimerRef.current = setTimeout(() => {
       setIsShaking(false)
     }, 450)
 
@@ -147,7 +160,11 @@ export default function NarutoCharacter() {
 
           {/* 3. 点击瞬时查克拉涟漪 */}
           {jutsuPhase === 'active' && (
-            <div className={styles.contactRipple} aria-hidden="true" />
+            <div className={styles.burst} aria-hidden="true">
+              <i />
+              <i />
+              <i />
+            </div>
           )}
         </button>
 

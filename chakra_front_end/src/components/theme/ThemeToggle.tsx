@@ -1,8 +1,10 @@
 'use client'
 
-import React, { useEffect, useState } from 'react'
+import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { useTheme } from 'next-themes'
+import { Moon, Sun } from 'lucide-react'
 import NinjaThemeTransition from './NinjaThemeTransition'
+import { siteConfig } from '@/config/site'
 
 /**
  * 漩涡一族正统族徽（Uzumaki Clan Crest）
@@ -63,9 +65,19 @@ export default function ThemeToggle() {
   const [mounted, setMounted] = useState(false)
   const [transitionTarget, setTransitionTarget] = useState<'light' | 'dark' | null>(null)
   const [isRotating, setIsRotating] = useState(false)
+  const rotateTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
+  const themeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null)
 
   useEffect(() => {
     setMounted(true)
+    return () => {
+      if (rotateTimerRef.current) clearTimeout(rotateTimerRef.current)
+      if (themeTimerRef.current) clearTimeout(themeTimerRef.current)
+    }
+  }, [])
+
+  const handleTransitionComplete = useCallback(() => {
+    setTransitionTarget(null)
   }, [])
 
   if (!mounted) {
@@ -74,6 +86,7 @@ export default function ThemeToggle() {
     )
   }
 
+  const isAnime = siteConfig.themePreset === 'anime'
   const isDark = resolvedTheme === 'dark'
   const toggleTitle = isDark ? '切换为白天模式' : '切换为夜间模式'
 
@@ -81,14 +94,21 @@ export default function ThemeToggle() {
     if (transitionTarget) return
     const nextTheme = isDark ? 'light' : 'dark'
 
+    if (rotateTimerRef.current) clearTimeout(rotateTimerRef.current)
     setIsRotating(true)
-    setTimeout(() => setIsRotating(false), 600)
+    rotateTimerRef.current = setTimeout(() => setIsRotating(false), isAnime ? 600 : 300)
 
-    // 触发全屏转场动效
+    if (!isAnime) {
+      setTheme(nextTheme)
+      return
+    }
+
+    // 仅在 anime 预设下触发全屏转场动效
     setTransitionTarget(nextTheme)
 
     // 在 220ms 光环扩散覆盖全屏时刻完成主题切换
-    setTimeout(() => {
+    if (themeTimerRef.current) clearTimeout(themeTimerRef.current)
+    themeTimerRef.current = setTimeout(() => {
       setTheme(nextTheme)
     }, 220)
   }
@@ -107,19 +127,25 @@ export default function ThemeToggle() {
             isRotating ? 'rotate-[360deg] scale-110' : ''
           }`}
         >
-          {isDark ? (
-            <UchihaIcon className="w-5 h-5 drop-shadow-[0_0_6px_rgba(168,85,247,0.7)]" />
+          {isAnime ? (
+            isDark ? (
+              <UchihaIcon className="w-5 h-5 drop-shadow-[0_0_6px_rgba(168,85,247,0.7)]" />
+            ) : (
+              <UzumakiIcon className="w-5 h-5 drop-shadow-[0_0_6px_rgba(245,158,11,0.6)]" />
+            )
+          ) : isDark ? (
+            <Sun className="w-5 h-5 text-amber-400" />
           ) : (
-            <UzumakiIcon className="w-5 h-5 drop-shadow-[0_0_6px_rgba(245,158,11,0.6)]" />
+            <Moon className="w-5 h-5 text-sky-600" />
           )}
         </div>
       </button>
 
-      {/* 昼夜全屏能量转场 */}
-      {transitionTarget && (
+      {/* 仅在 anime 预设下渲染昼夜全屏能量转场 */}
+      {isAnime && transitionTarget && (
         <NinjaThemeTransition
           targetTheme={transitionTarget}
-          onComplete={() => setTransitionTarget(null)}
+          onComplete={handleTransitionComplete}
         />
       )}
     </>

@@ -155,10 +155,11 @@ function SnakeGameWidget() {
     return 'bg-theme-surface/70 border border-theme-border/30'
   }
 
+  const isAnime = siteConfig.themePreset === 'anime'
   const gameTitle = siteConfig.hero.gameTitle
   const gameUnit = siteConfig.hero.gameUnit
-  const mascotIcon = isDark ? '🐍' : '🐸'
-  const foodIcon = isDark ? '⚡' : '🍃'
+  const mascotIcon = isAnime ? (isDark ? '🐍' : '🐸') : (isDark ? '◆' : '●')
+  const foodIcon = isAnime ? (isDark ? '⚡' : '🍃') : '✦'
   const gameStatus = isDark ? '夜间巡航' : '日间漫游'
 
   return (

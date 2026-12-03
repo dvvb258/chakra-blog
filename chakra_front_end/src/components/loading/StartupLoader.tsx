@@ -16,14 +16,18 @@ export default function StartupLoader() {
 
   useEffect(() => {
     setMounted(true)
-    // 检查本会话是否已经展示过启动动画
-    const hasShown = sessionStorage.getItem('ba_startup_shown')
-    if (hasShown) {
-      setShouldShow(false)
-      return
+    // 检查本会话是否已经展示过启动动画（兼容隐私模式或禁用 storage 浏览器）
+    try {
+      const hasShown = sessionStorage.getItem('ba_startup_shown')
+      if (hasShown) {
+        setShouldShow(false)
+        return
+      }
+      sessionStorage.setItem('ba_startup_shown', 'true')
+    } catch {
+      // storage 受限时降级正常播放后自动卸载
     }
 
-    sessionStorage.setItem('ba_startup_shown', 'true')
     // 自动在 850ms 动画结束后从 DOM 完全卸载
     const timer = setTimeout(() => {
       setShouldShow(false)
@@ -37,7 +41,7 @@ export default function StartupLoader() {
 
   const isAnime = siteConfig.themePreset === 'anime'
   const logoSrc = resolveSafeImageUrl(
-    isAnime ? (siteConfig.startupLoader.icon || siteConfig.avatar) : (siteConfig.avatar || '/favicon.svg'),
+    isAnime ? (siteConfig.startupLoader.icon || siteConfig.avatar) : (siteConfig.avatar || defaultSiteConfig.avatar),
     defaultSiteConfig.startupLoader.icon
   )
 

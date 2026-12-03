@@ -37,11 +37,17 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     },
   ]
 
-  // 动态文章路由（使用文章真实的发布或更新日期）
-  const [articles, series] = await Promise.all([
-    getAllArticlesForSitemap(),
-    getAllSeriesForSitemap(),
-  ])
+  // 动态文章与系列路由（后端不可用时降级只返回静态路由，避免 sitemap 返回 500）
+  let articles: Awaited<ReturnType<typeof getAllArticlesForSitemap>> = []
+  let series: Awaited<ReturnType<typeof getAllSeriesForSitemap>> = []
+  try {
+    ;[articles, series] = await Promise.all([
+      getAllArticlesForSitemap(),
+      getAllSeriesForSitemap(),
+    ])
+  } catch (error) {
+    console.error('[Sitemap] 获取动态路由失败，已降级返回静态路由:', error)
+  }
   const articleRoutes: MetadataRoute.Sitemap = articles.map((art) => {
     const parsedDate = art.updatedAt ? new Date(art.updatedAt) : new Date()
     const validDate = isNaN(parsedDate.getTime()) ? new Date() : parsedDate

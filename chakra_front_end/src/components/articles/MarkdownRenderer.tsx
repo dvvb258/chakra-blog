@@ -1,10 +1,10 @@
 'use client'
 
-import React from 'react'
+import React, { useMemo } from 'react'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import CodeBlock from '@/components/articles/CodeBlock'
-import { slugify } from '@/lib/markdown'
+import { extractToc, slugify } from '@/lib/markdown'
 
 interface MarkdownRendererProps {
   content: string
@@ -31,14 +31,25 @@ function getNodeText(node: React.ReactNode): string {
 }
 
 export default function MarkdownRenderer({ content }: MarkdownRendererProps) {
+  const tocIdByLine = useMemo(() => {
+    const map = new Map<number, string>()
+    for (const item of extractToc(content)) {
+      map.set(item.line, item.id)
+    }
+    return map
+  }, [content])
+
+  const resolveHeadingId = (line: number | undefined, text: string) =>
+    (line !== undefined ? tocIdByLine.get(line) : undefined) ?? (slugify(text) || 'section')
+
   return (
     <div className="prose-article">
       <ReactMarkdown
         remarkPlugins={[remarkGfm]}
         components={{
-          h2: ({ children }) => {
+          h2: ({ node, children }) => {
             const text = getNodeText(children)
-            const id = slugify(text)
+            const id = resolveHeadingId(node?.position?.start?.line, text)
             return (
               <h2 id={id} className="scroll-mt-24 group">
                 <a href={`#${id}`} className="no-underline hover:text-theme-primary transition-colors">
@@ -47,9 +58,9 @@ export default function MarkdownRenderer({ content }: MarkdownRendererProps) {
               </h2>
             )
           },
-          h3: ({ children }) => {
+          h3: ({ node, children }) => {
             const text = getNodeText(children)
-            const id = slugify(text)
+            const id = resolveHeadingId(node?.position?.start?.line, text)
             return (
               <h3 id={id} className="scroll-mt-24">
                 <a href={`#${id}`} className="no-underline hover:text-theme-primary transition-colors">
@@ -61,7 +72,7 @@ export default function MarkdownRenderer({ content }: MarkdownRendererProps) {
           // 消除 ReactMarkdown 默认的外层 <pre> 包裹，避免与 CodeBlock 内部的 <pre> 产生非法嵌套
           pre: ({ children }) => <>{children}</>,
           code: ({ className, children, ...props }: React.HTMLAttributes<HTMLElement>) => {
-            const match = /language-(\w+)/.exec(className || '')
+            const match = /language-([^\s]+)/.exec(className || '')
             const codeText = String(children).replace(/\n$/, '')
             const isInline = !match && !codeText.includes('\n')
 

@@ -28,11 +28,12 @@ export function parsePositiveInt(value: string | string[] | null | undefined, fa
 }
 
 /**
- * 判断是否为外部 HTTP(S) 图片或资源链接
+ * 判断图片链接是否应跳过 Next.js 内置 /_next/image 代理（外部链接或 SVG 矢量资源直接原样加载）
  */
 export function isExternalUrl(url?: string | null): boolean {
   if (!url) return false
-  return /^https?:\/\//i.test(url.trim())
+  const trimmed = url.trim()
+  return /^https?:\/\//i.test(trimmed) || /\.svg(?:[?#]|$)/i.test(trimmed)
 }
 
 /**

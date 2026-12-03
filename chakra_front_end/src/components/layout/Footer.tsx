@@ -53,15 +53,17 @@ export default async function Footer() {
               <Rss className="w-3.5 h-3.5 text-amber-500" />
               <span>RSS 订阅</span>
             </Link>
-            <Link
-              href={siteConfig.socials.github}
-              target="_blank"
-              rel="noopener noreferrer"
-              className="p-2 rounded-lg bg-theme-surface hover:bg-theme-surface-hover text-slate-700 dark:text-slate-200 hover:text-theme-primary transition-colors border border-theme-border/60 flex items-center gap-1.5 shadow-2xs"
-            >
-              <Github className="w-4 h-4" />
-              <span>GitHub</span>
-            </Link>
+            {siteConfig.socials?.github?.trim() ? (
+              <Link
+                href={siteConfig.socials.github}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="p-2 rounded-lg bg-theme-surface hover:bg-theme-surface-hover text-slate-700 dark:text-slate-200 hover:text-theme-primary transition-colors border border-theme-border/60 flex items-center gap-1.5 shadow-2xs"
+              >
+                <Github className="w-4 h-4" />
+                <span>GitHub</span>
+              </Link>
+            ) : null}
             <Link
               href="/about"
               className="px-3.5 py-2 rounded-lg bg-theme-surface hover:bg-theme-surface-hover text-slate-700 dark:text-slate-200 hover:text-theme-primary transition-colors border border-theme-border/60 shadow-2xs flex items-center gap-1.5"

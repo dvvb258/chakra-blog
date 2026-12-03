@@ -2,7 +2,7 @@ import type { Metadata } from 'next'
 import {
   applySiteConfig,
   defaultSiteConfig,
-  mergeSiteConfig,
+  resolveSiteConfigWithOverrides,
   type SiteConfig,
   type SiteConfigOverrides,
 } from '@/config/site'
@@ -77,7 +77,7 @@ async function fetchSiteConfig(): Promise<SiteConfig> {
     }
 
     const payload = (await response.json()) as { data?: SiteConfigOverrides | null }
-    const value = normalizeSiteConfig(mergeSiteConfig<SiteConfig>(defaultSiteConfig, payload?.data ?? {}))
+    const value = normalizeSiteConfig(resolveSiteConfigWithOverrides(payload?.data ?? {}))
     cache = { value, expiresAt: Date.now() + CACHE_TTL_MS }
     return value
   } catch (error) {
@@ -86,7 +86,7 @@ async function fetchSiteConfig(): Promise<SiteConfig> {
       console.warn('[site-config] 读取站点设置失败，已回退默认配置：', error)
     }
 
-    const value = normalizeSiteConfig(mergeSiteConfig<SiteConfig>(defaultSiteConfig, {}))
+    const value = normalizeSiteConfig(resolveSiteConfigWithOverrides({}))
     cache = { value, expiresAt: Date.now() + ERROR_RETRY_MS }
     return value
   } finally {
@@ -94,10 +94,15 @@ async function fetchSiteConfig(): Promise<SiteConfig> {
   }
 }
 
+function isPlainObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value)
+}
+
 /**
  * 站点配置安全规范化：
  * 1. 站点 URL 非绝对 HTTP(S) 地址时回退默认值，避免 new URL() 抛错导致整页 500
  * 2. 站点头像、默认封面与插画图标等图片路径仅允许安全相对路径或 HTTP(S) 外链，防后台误填或畸形字符串触发 Next.js <Image> 崩溃
+ * 3. 对嵌套对象/数组做结构容错校验，防止高级 JSON 写入非预期类型导致 SSR 异常
  */
 function normalizeSiteConfig(config: SiteConfig): SiteConfig {
   const rawUrl = typeof config.url === 'string' ? config.url.trim().replace(/\/+$/, '') : ''
@@ -111,23 +116,47 @@ function normalizeSiteConfig(config: SiteConfig): SiteConfig {
     // 忽略解析异常，走默认值
   }
 
+  const themePreset = config.themePreset === 'anime' ? 'anime' : 'tech'
+  const startupLoaderObj = isPlainObject(config.startupLoader) ? config.startupLoader : defaultSiteConfig.startupLoader
+  const notFoundObj = isPlainObject(config.notFound) ? config.notFound : defaultSiteConfig.notFound
+  const backToTopObj = isPlainObject(config.backToTop) ? config.backToTop : defaultSiteConfig.backToTop
+  const heroObj = isPlainObject(config.hero) ? config.hero : defaultSiteConfig.hero
+  const homeObj = isPlainObject(config.home) ? config.home : defaultSiteConfig.home
+  const socialsObj = isPlainObject(config.socials) ? config.socials : defaultSiteConfig.socials
+  const aboutObj = isPlainObject(config.about) ? config.about : defaultSiteConfig.about
+  const skills = Array.isArray(aboutObj.skills) ? aboutObj.skills : defaultSiteConfig.about.skills
+
   return {
+    ...defaultSiteConfig,
     ...config,
+    themePreset,
     url: safeUrl,
+    keywords: Array.isArray(config.keywords) ? config.keywords : defaultSiteConfig.keywords,
     avatar: resolveSafeImageUrl(config.avatar, defaultSiteConfig.avatar),
     defaultCover: resolveSafeImageUrl(config.defaultCover, defaultSiteConfig.defaultCover),
     favicon: resolveSafeImageUrl(config.favicon, defaultSiteConfig.favicon),
+    hero: { ...defaultSiteConfig.hero, ...heroObj },
+    home: { ...defaultSiteConfig.home, ...homeObj },
+    socials: { ...defaultSiteConfig.socials, ...socialsObj },
+    about: {
+      ...defaultSiteConfig.about,
+      ...aboutObj,
+      skills,
+    },
     startupLoader: {
-      ...config.startupLoader,
-      icon: resolveSafeImageUrl(config.startupLoader.icon, defaultSiteConfig.startupLoader.icon),
+      ...defaultSiteConfig.startupLoader,
+      ...startupLoaderObj,
+      icon: resolveSafeImageUrl(startupLoaderObj.icon, defaultSiteConfig.startupLoader.icon),
     },
     notFound: {
-      ...config.notFound,
-      image: resolveSafeImageUrl(config.notFound.image, defaultSiteConfig.notFound.image),
+      ...defaultSiteConfig.notFound,
+      ...notFoundObj,
+      image: resolveSafeImageUrl(notFoundObj.image, defaultSiteConfig.notFound.image),
     },
     backToTop: {
-      ...config.backToTop,
-      icon: resolveSafeImageUrl(config.backToTop.icon, defaultSiteConfig.backToTop.icon),
+      ...defaultSiteConfig.backToTop,
+      ...backToTopObj,
+      icon: resolveSafeImageUrl(backToTopObj.icon, defaultSiteConfig.backToTop.icon),
     },
   }
 }
@@ -139,6 +168,17 @@ export function buildCanonicalUrl(config: SiteConfig, path = '/'): string {
   const baseUrl = config.url.replace(/\/+$/, '')
   const normalizedPath = path === '/' ? '' : `/${path.replace(/^\/+/, '')}`
   return `${baseUrl}${normalizedPath}`
+}
+
+/**
+ * 将相对资源路径补全为绝对站点 URL，供 JSON-LD 与 SEO Meta 使用
+ */
+export function toAbsoluteSiteUrl(config: SiteConfig, pathOrUrl: string): string {
+  const trimmed = pathOrUrl.trim()
+  if (/^https?:\/\//i.test(trimmed)) {
+    return trimmed
+  }
+  return buildCanonicalUrl(config, trimmed || '/')
 }
 
 /**

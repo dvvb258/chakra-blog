@@ -118,7 +118,8 @@ export default function ArticleListClient({
   // 重置所有条件
   const handleResetAll = () => {
     setSearch('')
-    updateQuery('all', '', 1)
+    setSortBy('latest')
+    updateQuery('all', '', 1, 'latest')
   }
 
   return (
@@ -310,7 +311,7 @@ export default function ArticleListClient({
           <p className="text-xs text-slate-500 dark:text-slate-400 mt-1 max-w-sm">
             未检索到与当前关键词或分类相关的文章，您可以尝试更换关键词或清除筛选条件。
           </p>
-          {(search || currentCategory !== 'all') && (
+          {(currentKeyword || currentCategory !== 'all') && (
             <button
               onClick={handleResetAll}
               className="mt-5 px-5 py-2.5 bg-theme-primary hover:bg-theme-primary-hover text-white text-xs font-bold rounded-xl shadow-xs border border-white/20 transition-all cursor-pointer"

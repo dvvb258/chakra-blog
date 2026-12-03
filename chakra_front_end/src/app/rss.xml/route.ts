@@ -1,1 +1,7 @@
-export { GET, dynamic } from '../feed.xml/route'
+import { createRssResponse } from '@/lib/rss'
+
+export const dynamic = 'force-dynamic'
+
+export async function GET() {
+  return createRssResponse('/rss.xml')
+}
