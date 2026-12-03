@@ -42,6 +42,18 @@ import styles from './Dashboard.module.css'
 
 const { Title, Paragraph, Text } = Typography
 
+const HTML_ESCAPE_MAP: Record<string, string> = {
+  '&': '&amp;',
+  '<': '&lt;',
+  '>': '&gt;',
+  '"': '&quot;',
+  "'": '&#39;',
+}
+
+function escapeHtml(value: unknown): string {
+  return String(value ?? '').replace(/[&<>"']/g, (ch) => HTML_ESCAPE_MAP[ch] ?? ch)
+}
+
 function formatBigCount(value?: string | number | null): string {
   if (value === null || value === undefined || value === '') return '0'
   const raw = String(value).trim()
@@ -100,10 +112,10 @@ export default function Dashboard() {
         textStyle: { color: '#f8fafc' },
         formatter: (params: unknown) => {
           const p = Array.isArray(params) ? params[0] : params
-          const item = p as { axisValue: string; data: number }
+          const item = (p ?? {}) as { axisValue?: unknown; data?: unknown }
           return `<div style="padding: 2px 4px;">
-            <div style="color: #94a3b8; font-size: 12px;">${item.axisValue}</div>
-            <div style="font-weight: 700; font-size: 14px; margin-top: 2px;">发布文章: <span style="color: #38bdf8;">${item.data}</span> 篇</div>
+            <div style="color: #94a3b8; font-size: 12px;">${escapeHtml(item.axisValue)}</div>
+            <div style="font-weight: 700; font-size: 14px; margin-top: 2px;">发布文章: <span style="color: #38bdf8;">${escapeHtml(item.data)}</span> 篇</div>
           </div>`
         },
       },
@@ -174,7 +186,11 @@ export default function Dashboard() {
         backgroundColor: '#0f172a',
         borderColor: '#1e293b',
         textStyle: { color: '#f8fafc' },
-        formatter: '{b}: <span style="font-weight:700;">{c} 篇</span> ({d}%)',
+        formatter: (params: unknown) => {
+          const item = (Array.isArray(params) ? params[0] : params) ?? {}
+          const p = item as { name?: unknown; value?: unknown; percent?: unknown }
+          return `${escapeHtml(p.name)}: <span style="font-weight:700;">${escapeHtml(p.value)} 篇</span> (${escapeHtml(p.percent)}%)`
+        },
       },
       legend: {
         bottom: '2%',

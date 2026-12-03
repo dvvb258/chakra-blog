@@ -60,10 +60,10 @@ export const DEFAULT_SITE_SETTINGS = {
   title: 'Chakra - 个人技术博客',
   description: '技术博客分享',
   keywords: '.NET, C#, 微服务, AI Agent',
-  avatar: '/images/naruto/akatsuki-avatar.webp',
-  defaultCover: '/images/naruto/cover-konoha.webp',
+  avatar: '/images/tech/default-avatar.svg',
+  defaultCover: '/images/tech/default-cover.svg',
   workshopName: '技术空间',
-  quote: '木叶飞舞之处，火亦生生不息',
+  quote: '专注系统架构、工程实践与清晰表达',
   stationStatus: '在线运行',
   footerMotto: '所有的奇迹，都始于日常的专注',
   poweredBy: 'Powered by Chakra (.NET 10 & Next.js 15)',
@@ -72,6 +72,12 @@ export const DEFAULT_SITE_SETTINGS = {
   github: 'https://github.com/dvvb258/chakra-blog',
   email: '',
 } as const
+
+const ANIME_PRESET_DEFAULT_OVERRIDES: Partial<Record<keyof FormValues, string>> = {
+  avatar: '/images/naruto/akatsuki-avatar.webp',
+  defaultCover: '/images/naruto/cover-konoha.webp',
+  quote: '木叶飞舞之处，火亦生生不息',
+}
 
 export interface FormValues {
   themePreset?: 'tech' | 'anime'
@@ -335,10 +341,10 @@ export default function SiteSettings() {
     setCurrentFormValues({ ...allValues })
   }
 
-  // 单字段快捷操作：填入系统默认值
+  // 单字段快捷操作：填入当前预设生效的系统默认值
   const handleFillDefault = (field: keyof FormValues) => {
-    const defaultValue = DEFAULT_SITE_SETTINGS[field as keyof typeof DEFAULT_SITE_SETTINGS]
-    if (defaultValue !== undefined) {
+    const defaultValue = getEffectiveDefault(field)
+    if (defaultValue !== undefined && defaultValue !== '') {
       updateFormField(field, defaultValue as FormValues[typeof field])
       message.info(`已填入【${field}】的系统默认值`)
     }
@@ -450,18 +456,34 @@ export default function SiteSettings() {
     }
   }, [currentFormValues])
 
-  // 解析并兜底图片路径（/uploads 走管理端同源反代直连，静态主题图片补全前台地址）
+  // 解析并兜底图片路径（/uploads 走管理端同源反代直连，静态主题图片补全前台地址；拒绝 javascript:/data: 协议）
   const resolveImageUrl = (path?: string) => {
     if (!path) return ''
-    if (path.startsWith('http://') || path.startsWith('https://') || path.startsWith('data:')) {
-      return path
+    const trimmed = path.trim()
+    if (!trimmed) return ''
+    if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+      return trimmed
     }
-    const normalized = path.startsWith('/') ? path : `/${path}`
+    if (trimmed.startsWith('//') || /^[a-zA-Z][a-zA-Z0-9+.-]*:/.test(trimmed)) {
+      return ''
+    }
+    const normalized = trimmed.startsWith('/') ? trimmed : `/${trimmed}`
     if (normalized.startsWith('/uploads/')) {
       return normalized
     }
     const frontUrl = getFrontUrl().replace(/\/$/, '')
     return `${frontUrl}${normalized}`
+  }
+
+  const selectedTheme = currentFormValues.themePreset || 'tech'
+  const isAnimeTheme = selectedTheme === 'anime'
+
+  const getEffectiveDefault = (field: keyof FormValues): string => {
+    if (isAnimeTheme && ANIME_PRESET_DEFAULT_OVERRIDES[field] !== undefined) {
+      return ANIME_PRESET_DEFAULT_OVERRIDES[field]!
+    }
+    const base = DEFAULT_SITE_SETTINGS[field as keyof typeof DEFAULT_SITE_SETTINGS]
+    return typeof base === 'string' ? base : ''
   }
 
   // 渲染配置项标签头与当前生效状态辅助组件
@@ -519,7 +541,7 @@ export default function SiteSettings() {
   const renderEffectiveTip = (field: keyof FormValues) => {
     const rawVal = currentFormValues[field]
     const isCustom = rawVal !== undefined && rawVal !== null && String(rawVal).trim() !== ''
-    const defaultVal = DEFAULT_SITE_SETTINGS[field as keyof typeof DEFAULT_SITE_SETTINGS] || '（无）'
+    const defaultVal = getEffectiveDefault(field) || '（无）'
     const effectiveVal = isCustom ? String(rawVal) : defaultVal
 
     return (
@@ -531,9 +553,6 @@ export default function SiteSettings() {
       </div>
     )
   }
-
-  const selectedTheme = currentFormValues.themePreset || 'tech'
-  const isAnimeTheme = selectedTheme === 'anime'
 
   return (
     <div className={styles.container}>
@@ -695,7 +714,7 @@ export default function SiteSettings() {
                         <div className={styles.mediaRow}>
                           <div className={styles.mediaThumbWrapper}>
                             <img
-                              src={resolveImageUrl(currentFormValues.avatar || DEFAULT_SITE_SETTINGS.avatar)}
+                              src={resolveImageUrl(currentFormValues.avatar || getEffectiveDefault('avatar'))}
                               alt="头像预览"
                               className={styles.mediaThumbImg}
                               onError={(e) => {
@@ -710,7 +729,7 @@ export default function SiteSettings() {
                               style={{ marginBottom: 4 }}
                             >
                               <Input
-                                placeholder={`默认：${DEFAULT_SITE_SETTINGS.avatar}`}
+                                placeholder={`默认：${getEffectiveDefault('avatar')}`}
                                 allowClear
                               />
                             </Form.Item>
@@ -738,7 +757,7 @@ export default function SiteSettings() {
                         <div className={styles.mediaRow}>
                           <div className={`${styles.mediaThumbWrapper} ${styles.mediaThumbCover}`}>
                             <img
-                              src={resolveImageUrl(currentFormValues.defaultCover || DEFAULT_SITE_SETTINGS.defaultCover)}
+                              src={resolveImageUrl(currentFormValues.defaultCover || getEffectiveDefault('defaultCover'))}
                               alt="封面预览"
                               className={styles.mediaThumbImg}
                               onError={(e) => {
@@ -753,7 +772,7 @@ export default function SiteSettings() {
                               style={{ marginBottom: 4 }}
                             >
                               <Input
-                                placeholder={`默认：${DEFAULT_SITE_SETTINGS.defaultCover}`}
+                                placeholder={`默认：${getEffectiveDefault('defaultCover')}`}
                                 allowClear
                               />
                             </Form.Item>
@@ -827,10 +846,12 @@ export default function SiteSettings() {
                           name="url"
                           rules={[
                             {
-                              validator: (_, value?: string) =>
-                                !value || /^https?:\/\/.+/.test(value)
+                              validator: (_, value?: string) => {
+                                const trimmed = value?.trim()
+                                return !trimmed || /^https?:\/\/\S+$/i.test(trimmed)
                                   ? Promise.resolve()
-                                  : Promise.reject(new Error('请填写以 http:// 或 https:// 开头的完整有效网址')),
+                                  : Promise.reject(new Error('请填写以 http:// 或 https:// 开头的完整有效网址'))
+                              },
                             },
                           ]}
                         >
@@ -922,7 +943,7 @@ export default function SiteSettings() {
                               label={renderFieldHeader('首页首屏标语 (Quote)', 'quote', '首屏 Hero 醒目展示位口号或座右铭')}
                               name="quote"
                             >
-                              <Input placeholder={`默认：${DEFAULT_SITE_SETTINGS.quote}`} allowClear />
+                              <Input placeholder={`默认：${getEffectiveDefault('quote')}`} allowClear />
                             </Form.Item>
                             {renderEffectiveTip('quote')}
                           </Col>
@@ -978,6 +999,16 @@ export default function SiteSettings() {
                             <Form.Item
                               label={renderFieldHeader('GitHub 主页链接', 'github')}
                               name="github"
+                              rules={[
+                                {
+                                  validator: (_, value?: string) => {
+                                    const trimmed = value?.trim()
+                                    return !trimmed || /^https?:\/\/\S+$/i.test(trimmed)
+                                      ? Promise.resolve()
+                                      : Promise.reject(new Error('请填写以 http:// 或 https:// 开头的有效网址'))
+                                  },
+                                },
+                              ]}
                             >
                               <Input
                                 prefix={<GithubOutlined style={{ color: '#64748b' }} />}
@@ -992,6 +1023,16 @@ export default function SiteSettings() {
                             <Form.Item
                               label={renderFieldHeader('联系邮箱', 'email')}
                               name="email"
+                              rules={[
+                                {
+                                  validator: (_, value?: string) => {
+                                    const trimmed = value?.trim()
+                                    return !trimmed || (/^[^\s:<>]+@[^\s:<>]+\.[^\s:<>]+$/.test(trimmed) && trimmed.length <= 254)
+                                      ? Promise.resolve()
+                                      : Promise.reject(new Error('请输入合法的电子邮箱地址'))
+                                  },
+                                },
+                              ]}
                             >
                               <Input
                                 prefix={<MailOutlined style={{ color: '#64748b' }} />}
@@ -1126,14 +1167,14 @@ export default function SiteSettings() {
                   </span>
                 </div>
                 <div className={styles.miniQuote}>
-                  “{currentFormValues.quote || DEFAULT_SITE_SETTINGS.quote}”
+                  “{currentFormValues.quote || getEffectiveDefault('quote')}”
                 </div>
               </div>
 
               {/* 博主名片组件模拟 */}
               <div className={styles.miniAuthorCard}>
                 <img
-                  src={resolveImageUrl(currentFormValues.avatar || DEFAULT_SITE_SETTINGS.avatar)}
+                  src={resolveImageUrl(currentFormValues.avatar || getEffectiveDefault('avatar'))}
                   alt="预览头像"
                   className={styles.miniAuthorAvatar}
                   onError={(e) => {
