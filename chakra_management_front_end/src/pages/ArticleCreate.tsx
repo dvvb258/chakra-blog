@@ -577,11 +577,6 @@ export default function ArticleCreate() {
                   placeholder="自定义文章引言或摘要..."
                   maxLength={500}
                   showCount
-                  style={{
-                    background: '#111827',
-                    borderColor: '#334155',
-                    color: '#e2e8f0',
-                  }}
                 />
               </Form.Item>
             </Card>

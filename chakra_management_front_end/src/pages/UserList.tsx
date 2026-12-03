@@ -38,7 +38,7 @@ import { useAuthStore } from '@/stores/authStore'
 import * as authApi from '@/api/auth'
 import * as usersApi from '@/api/users'
 import { getPublicSystemConfig } from '@/api/system'
-import type { UserListItemDto } from '@/types'
+import type { UserListItemDto, RoleDto } from '@/types'
 import { uploadMedia } from '@/api/media'
 import { RoleCodes, ROLE_OPTIONS } from '@/constants/roles'
 import { PERMISSIONS } from '@/constants/permissions'
@@ -93,6 +93,26 @@ export default function UserList() {
   const [usersList, setUsersList] = useState<UserListItemDto[]>([])
   const [usersTotal, setUsersTotal] = useState(0)
   const [usersPage, setUsersPage] = useState(1)
+  const [roleOptions, setRoleOptions] = useState<{ value: string; label: string }[]>(ROLE_OPTIONS)
+
+  useEffect(() => {
+    if (!canViewUsers) return
+    usersApi
+      .getRoles()
+      .then((roles: RoleDto[]) => {
+        if (roles && roles.length > 0) {
+          setRoleOptions(
+            roles.map((r) => ({
+              value: r.code,
+              label: `${r.name} (${r.code})`,
+            }))
+          )
+        }
+      })
+      .catch(() => {
+        // 回退默认系统内置角色选项
+      })
+  }, [canViewUsers])
 
   const fetchUsers = useCallback(async () => {
     if (!canViewUsers) return
@@ -298,7 +318,7 @@ export default function UserList() {
             disabled={!canUpdateRole}
             onChange={(val) => handleRoleChange(record, val)}
             style={{ width: 140 }}
-            options={ROLE_OPTIONS}
+            options={roleOptions}
           />
         )
       },

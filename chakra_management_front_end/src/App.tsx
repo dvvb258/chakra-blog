@@ -144,7 +144,14 @@ function AppRoutes() {
               </AuthGuard>
             }
           />
-          <Route path="/users" element={<UserList />} />
+          <Route
+            path="/users"
+            element={
+              <AuthGuard path="/users">
+                <UserList />
+              </AuthGuard>
+            }
+          />
         </Route>
         <Route path="*" element={<Navigate to="/" replace />} />
       </Routes>

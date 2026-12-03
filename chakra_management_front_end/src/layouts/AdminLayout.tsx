@@ -1,5 +1,6 @@
-import { useState } from 'react'
+import { useState, useEffect, useMemo } from 'react'
 import { Outlet, useNavigate, useLocation } from 'react-router-dom'
+import type { MenuProps } from 'antd'
 import {
   Layout,
   Menu,
@@ -26,12 +27,69 @@ import {
   SettingOutlined,
 } from '@ant-design/icons'
 import { useAuthStore } from '@/stores/authStore'
+import * as authApi from '@/api/auth'
+import type { MenuDto } from '@/types'
 import { brand, getFrontUrl } from '@/config/brand'
 import { RoleCodes } from '@/constants/roles'
 import { isAdminRole } from '@/utils/permission'
 import styles from './AdminLayout.module.css'
 
 const { Header, Sider, Content } = Layout
+
+const MENU_ICON_MAP: Record<string, React.ReactNode> = {
+  DashboardOutlined: <DashboardOutlined />,
+  FileTextOutlined: <FileTextOutlined />,
+  FolderOutlined: <FolderOutlined />,
+  BookOutlined: <BookOutlined />,
+  SafetyCertificateOutlined: <SafetyCertificateOutlined />,
+  TeamOutlined: <TeamOutlined />,
+  AppstoreOutlined: <AppstoreOutlined />,
+  SettingOutlined: <SettingOutlined />,
+  UserOutlined: <UserOutlined />,
+}
+
+type SidebarItem = Required<MenuProps>['items'][number]
+
+function buildDynamicMenuItems(menus: MenuDto[]): SidebarItem[] {
+  const visible = menus
+    .filter((m) => !m.isHidden && m.type !== 3)
+    .slice()
+    .sort((a, b) => a.sort - b.sort || String(a.id).localeCompare(String(b.id)))
+
+  const childrenByParent = new Map<string, MenuDto[]>()
+  const idSet = new Set(visible.map((m) => String(m.id)))
+
+  for (const item of visible) {
+    const pid = item.parentId && idSet.has(String(item.parentId)) ? String(item.parentId) : '__root__'
+    const group = childrenByParent.get(pid) ?? []
+    group.push(item)
+    childrenByParent.set(pid, group)
+  }
+
+  const buildNodes = (parentKey: string): SidebarItem[] => {
+    const list = childrenByParent.get(parentKey) ?? []
+    return list.map((m) => {
+      const idKey = String(m.id)
+      const childDtos = childrenByParent.get(idKey) ?? []
+      const iconNode = m.icon ? MENU_ICON_MAP[m.icon] ?? <AppstoreOutlined /> : undefined
+      if (m.type === 1 || childDtos.length > 0) {
+        return {
+          key: m.path || `dir-${idKey}`,
+          icon: iconNode,
+          label: m.name,
+          children: buildNodes(idKey),
+        }
+      }
+      return {
+        key: m.path,
+        icon: iconNode,
+        label: m.name,
+      }
+    })
+  }
+
+  return buildNodes('__root__')
+}
 
 const menuItems = [
   {
@@ -83,20 +141,57 @@ const menuItems = [
 
 export default function AdminLayout() {
   const [collapsed, setCollapsed] = useState(false)
+  const [dynamicMenus, setDynamicMenus] = useState<MenuDto[] | null>(null)
   const navigate = useNavigate()
   const location = useLocation()
   const { user, logout } = useAuthStore()
 
   const isAdmin = isAdminRole(user?.role)
 
-  // 根据用户角色权限动态过滤侧边栏菜单（Admin 天然全量，普通角色根据动态分配的 menus 严格过滤）
-  const currentMenuItems = menuItems.filter((item) => {
-    if (isAdmin) return true
-    return user?.menus?.includes(item.key)
-  })
+  useEffect(() => {
+    let active = true
+    if (!user) {
+      setDynamicMenus(null)
+      return () => {
+        active = false
+      }
+    }
+
+    authApi
+      .getMyMenus()
+      .then((list) => {
+        if (active && Array.isArray(list) && list.length > 0) {
+          setDynamicMenus(list)
+        }
+      })
+      .catch(() => {
+        // 加载动态菜单失败时回退本地静态路由过滤列表
+      })
+
+    return () => {
+      active = false
+    }
+  }, [user])
+
+  // 优先基于后端 /auth/my-menus 动态构建菜单（支持排序、名称与层级调整）；回退兼容 user.menus 过滤
+  const currentMenuItems = useMemo<SidebarItem[]>(() => {
+    if (dynamicMenus && dynamicMenus.length > 0) {
+      const built = buildDynamicMenuItems(dynamicMenus)
+      if (built.length > 0) {
+        return built
+      }
+    }
+
+    return menuItems.filter((item) => {
+      if (isAdmin) return true
+      return user?.menus?.includes(item.key)
+    })
+  }, [dynamicMenus, isAdmin, user?.menus])
 
   const handleMenuClick = ({ key }: { key: string }) => {
-    navigate(key)
+    if (key.startsWith('/')) {
+      navigate(key)
+    }
   }
 
   const handleLogout = async () => {

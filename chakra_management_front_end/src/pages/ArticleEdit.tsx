@@ -543,7 +543,7 @@ export default function ArticleEdit() {
                 value={content}
                 onChange={(val) => setContent(val ?? '')}
                 height={640}
-                preview={!isOwner ? 'preview' : 'live'}
+                preview={!canEdit ? 'preview' : 'live'}
                 visibleDragbar={false}
                 commands={editorCommands}
                 previewOptions={MARKDOWN_PREVIEW_OPTIONS}

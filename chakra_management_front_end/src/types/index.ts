@@ -168,7 +168,8 @@ export interface ArticleListItemDto {
   readingTime?: number
   coverColor?: string
   coverUrl?: string
-  views: number
+  views: string | number
+  likes?: string | number
   seriesId?: string | number | null
   isPinned?: boolean
   status: number

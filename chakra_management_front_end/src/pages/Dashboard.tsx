@@ -34,12 +34,27 @@ import { useAuthStore } from '@/stores/authStore'
 import { brand, getFrontUrl } from '@/config/brand'
 import PermissionGuard from '@/components/PermissionGuard'
 import { PERMISSIONS } from '@/constants/permissions'
+import { ArticleStatus } from '@/types'
 import * as dashboardApi from '@/api/dashboard'
 import type { DashboardSummaryDto, RecentArticleDto } from '@/api/dashboard'
 import dayjs from 'dayjs'
 import styles from './Dashboard.module.css'
 
 const { Title, Paragraph, Text } = Typography
+
+function formatBigCount(value?: string | number | null): string {
+  if (value === null || value === undefined || value === '') return '0'
+  const raw = String(value).trim()
+  if (/^-?\d+$/.test(raw)) {
+    try {
+      return BigInt(raw).toLocaleString('zh-CN')
+    } catch {
+      return raw
+    }
+  }
+  const num = Number(raw)
+  return Number.isFinite(num) ? num.toLocaleString('zh-CN') : raw
+}
 
 export default function Dashboard() {
   const user = useAuthStore((s) => s.user)
@@ -223,6 +238,24 @@ export default function Dashboard() {
             <Tag color="blue" style={{ borderRadius: 4, fontSize: 11 }}>
               {record.category}
             </Tag>
+            {record.status !== undefined && record.status !== ArticleStatus.Published && (
+              <Tag
+                color={
+                  record.status === ArticleStatus.PendingReview
+                    ? 'orange'
+                    : record.status === ArticleStatus.Rejected
+                    ? 'red'
+                    : 'default'
+                }
+                style={{ borderRadius: 4, fontSize: 11 }}
+              >
+                {record.status === ArticleStatus.PendingReview
+                  ? '待审核'
+                  : record.status === ArticleStatus.Rejected
+                  ? '已驳回'
+                  : '草稿'}
+              </Tag>
+            )}
             <Text type="secondary" style={{ fontSize: 12 }}>
               {record.author || '博主'}
             </Text>
@@ -235,16 +268,16 @@ export default function Dashboard() {
       dataIndex: 'views',
       key: 'views',
       width: 100,
-      render: (views: number) => (
+      render: (views: string | number) => (
         <Badge
-          count={views}
+          count={Number(views || 0)}
           overflowCount={999999}
           style={{ backgroundColor: '#0284c7' }}
         />
       ),
     },
     {
-      title: '发布时间',
+      title: '创建时间',
       dataIndex: 'createdAt',
       key: 'createdAt',
       width: 140,
@@ -254,24 +287,28 @@ export default function Dashboard() {
       title: '操作',
       key: 'action',
       width: 110,
-      render: (_, record) => (
-        <Space size={4}>
-          <Tooltip title="快速编辑">
-            <Button
-              type="text"
-              icon={<EditOutlined />}
-              onClick={() => navigate(`/articles/${record.id}/edit`)}
-            />
-          </Tooltip>
-          <Tooltip title="新标签页预览">
-            <Button
-              type="text"
-              icon={<ExportOutlined />}
-              onClick={() => window.open(`${getFrontUrl()}/articles/${record.id}`, '_blank')}
-            />
-          </Tooltip>
-        </Space>
-      ),
+      render: (_, record) => {
+        const isPublished = record.status === undefined || record.status === ArticleStatus.Published
+        return (
+          <Space size={4}>
+            <Tooltip title="快速编辑">
+              <Button
+                type="text"
+                icon={<EditOutlined />}
+                onClick={() => navigate(`/articles/${record.id}/edit`)}
+              />
+            </Tooltip>
+            <Tooltip title={isPublished ? '新标签页预览' : '未发布文章暂不支持前台访问'}>
+              <Button
+                type="text"
+                icon={<ExportOutlined />}
+                disabled={!isPublished}
+                onClick={() => window.open(`${getFrontUrl()}/articles/${record.id}`, '_blank')}
+              />
+            </Tooltip>
+          </Space>
+        )
+      },
     },
   ]
 
@@ -327,7 +364,7 @@ export default function Dashboard() {
               <div>
                 <div className={styles.kpiLabel}>全站累计访问量</div>
                 <div className={styles.kpiValue} style={{ color: '#0284c7' }}>
-                  {(data?.totalVisits ?? 0).toLocaleString()}
+                  {formatBigCount(data?.totalVisits)}
                 </div>
               </div>
               <div
@@ -361,7 +398,7 @@ export default function Dashboard() {
               <div>
                 <div className={styles.kpiLabel}>文章累计阅读量</div>
                 <div className={styles.kpiValue} style={{ color: '#8b5cf6' }}>
-                  {(data?.totalViews ?? 0).toLocaleString()}
+                  {formatBigCount(data?.totalViews)}
                 </div>
               </div>
               <div

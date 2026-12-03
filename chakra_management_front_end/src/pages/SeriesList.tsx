@@ -162,7 +162,7 @@ export default function SeriesList() {
         const updatePayload: UpdateSeriesRequest = {
           name: values.name,
           description: values.description,
-          coverUrl: coverUrl || values.coverUrl,
+          coverUrl,
           theme: values.theme || selectedTheme,
           version: editingSeries.version,
         }
@@ -172,7 +172,7 @@ export default function SeriesList() {
         const createPayload: CreateSeriesRequest = {
           name: values.name,
           description: values.description,
-          coverUrl: coverUrl || values.coverUrl,
+          coverUrl,
           theme: values.theme || selectedTheme,
         }
         await seriesApi.createSeries(createPayload)
@@ -473,7 +473,14 @@ export default function SeriesList() {
                   上传封面图
                 </Button>
                 {coverUrl && (
-                  <Button danger type="text" onClick={() => setCoverUrl('')}>
+                  <Button
+                    danger
+                    type="text"
+                    onClick={() => {
+                      setCoverUrl('')
+                      form.setFieldValue('coverUrl', '')
+                    }}
+                  >
                     移除封面
                   </Button>
                 )}

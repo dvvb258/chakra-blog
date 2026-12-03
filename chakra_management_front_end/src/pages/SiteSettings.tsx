@@ -104,7 +104,12 @@ function toFormValues(overrides: Overrides): FormValues {
   const keywords = overrides.keywords
 
   return {
-    themePreset: overrides.themePreset === 'anime' ? 'anime' : 'tech',
+    themePreset:
+      overrides.themePreset === 'anime'
+        ? 'anime'
+        : overrides.themePreset === 'tech'
+        ? 'tech'
+        : undefined,
     name: asText(overrides.name),
     siteName: asText(overrides.siteName),
     title: asText(overrides.title),
@@ -214,9 +219,7 @@ export default function SiteSettings() {
   const [activeTab, setActiveTab] = useState('theme')
 
   // 用于右侧所见即所得实时预览的表单镜像数据
-  const [currentFormValues, setCurrentFormValues] = useState<FormValues>({
-    themePreset: 'tech',
-  })
+  const [currentFormValues, setCurrentFormValues] = useState<FormValues>({})
 
   // 上传图片相关状态
   const [uploadingAvatar, setUploadingAvatar] = useState(false)
@@ -304,17 +307,24 @@ export default function SiteSettings() {
 
   // 恢复所有配置为代码默认值（清空覆盖项）
   const handleReset = async () => {
+    const prevJson = jsonText
+    const prevValues = { ...currentFormValues }
+    const prevFrontUrl = getFrontUrl()
+
     setJsonText('{}')
     form.resetFields()
-    form.setFieldsValue({ themePreset: 'tech' })
-    setCurrentFormValues({ themePreset: 'tech' })
+    setCurrentFormValues({})
     setFrontUrl(undefined)
     setSaving(true)
     try {
       await settingsApi.updateSiteSettings({})
       message.success('已全部恢复系统代码默认配置')
     } catch {
-      message.error('恢复默认配置失败')
+      setJsonText(prevJson)
+      form.setFieldsValue(prevValues)
+      setCurrentFormValues(prevValues)
+      setFrontUrl(prevFrontUrl)
+      message.error('恢复默认配置失败，已保留原配置')
     } finally {
       setSaving(false)
     }
@@ -429,7 +439,7 @@ export default function SiteSettings() {
       }
     })
 
-    if (currentFormValues.themePreset && currentFormValues.themePreset !== 'tech') {
+    if (currentFormValues.themePreset) {
       customCount++
     }
 
@@ -440,14 +450,18 @@ export default function SiteSettings() {
     }
   }, [currentFormValues])
 
-  // 解析并兜底图片路径（相对路径补全前台 URL，绝对路径直接使用）
+  // 解析并兜底图片路径（/uploads 走管理端同源反代直连，静态主题图片补全前台地址）
   const resolveImageUrl = (path?: string) => {
     if (!path) return ''
     if (path.startsWith('http://') || path.startsWith('https://') || path.startsWith('data:')) {
       return path
     }
+    const normalized = path.startsWith('/') ? path : `/${path}`
+    if (normalized.startsWith('/uploads/')) {
+      return normalized
+    }
     const frontUrl = getFrontUrl().replace(/\/$/, '')
-    return `${frontUrl}${path.startsWith('/') ? path : `/${path}`}`
+    return `${frontUrl}${normalized}`
   }
 
   // 渲染配置项标签头与当前生效状态辅助组件
@@ -1033,7 +1047,9 @@ export default function SiteSettings() {
                             danger
                             onClick={() => {
                               setJsonText('{}')
-                              message.info('已将 JSON 高级配置重置为 {}')
+                              form.resetFields()
+                              setCurrentFormValues({})
+                              message.info('已清空表单与 JSON 高级配置为 {}')
                             }}
                           >
                             清空为 {'{}'}

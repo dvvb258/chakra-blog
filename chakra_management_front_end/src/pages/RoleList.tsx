@@ -50,6 +50,7 @@ export default function RoleList() {
   const [editingRole, setEditingRole] = useState<RoleDto | null>(null)
   const [checkedKeys, setCheckedKeys] = useState<React.Key[]>([])
   const [halfCheckedKeys, setHalfCheckedKeys] = useState<React.Key[]>([])
+  const [preservedParentKeys, setPreservedParentKeys] = useState<string[]>([])
 
   // 加载角色与全量菜单数据
   const fetchData = useCallback(async () => {
@@ -79,10 +80,33 @@ export default function RoleList() {
     return map
   }, [menus])
 
-  // 获取所有叶子节点 key（没有子菜单/按钮项的纯叶子节点）
-  const leafKeys = useMemo(() => {
+  // 获取所有叶子节点 key（没有子菜单/按钮项的纯叶子节点）与父子归属映射
+  const { leafKeys, descendantsByParent } = useMemo(() => {
     const parentIdSet = new Set(menus.filter((m) => m.parentId).map((m) => String(m.parentId)))
-    return new Set(menus.filter((m) => !parentIdSet.has(String(m.id))).map((m) => String(m.id)))
+    const childrenMap = new Map<string, string[]>()
+    menus.forEach((m) => {
+      if (m.parentId) {
+        const pid = String(m.parentId)
+        const list = childrenMap.get(pid) ?? []
+        list.push(String(m.id))
+        childrenMap.set(pid, list)
+      }
+    })
+
+    const collectDescendants = (id: string): string[] => {
+      const direct = childrenMap.get(id) ?? []
+      return direct.flatMap((childId) => [childId, ...collectDescendants(childId)])
+    }
+
+    const descMap = new Map<string, string[]>()
+    parentIdSet.forEach((pid) => {
+      descMap.set(pid, collectDescendants(pid))
+    })
+
+    return {
+      leafKeys: new Set(menus.filter((m) => !parentIdSet.has(String(m.id))).map((m) => String(m.id))),
+      descendantsByParent: descMap,
+    }
   }, [menus])
 
   // 将菜单列表构造为 Ant Design Tree 所需的层级树形结构
@@ -143,6 +167,7 @@ export default function RoleList() {
     setEditingRole(null)
     setCheckedKeys([])
     setHalfCheckedKeys([])
+    setPreservedParentKeys([])
     form.resetFields()
     setModalOpen(true)
   }
@@ -160,13 +185,21 @@ export default function RoleList() {
       // 超级管理员：全选所有菜单并锁定
       setCheckedKeys(menus.map((m) => String(m.id)))
       setHalfCheckedKeys([])
+      setPreservedParentKeys([])
     } else {
       // 关键修复：只将真正的叶子节点传入 checkedKeys，让 Ant Design 自动计算父级半选状态
-      // 杜绝因父节点 ID 导致未分配的子权限（如 205 审核发布）被强制级联全选的经典 Bug
+      // 同时单独保留无勾选子节点的容器父节点，避免修改其他子树时误丢历史父权限
       const currentIds = (record.menuIds || []).map((id) => String(id))
       const targetLeafChecked = currentIds.filter((id) => leafKeys.has(id))
+      const leafSet = new Set(targetLeafChecked)
+      const nonLeafSelected = currentIds.filter((id) => !leafKeys.has(id))
+      const orphans = nonLeafSelected.filter((pid) => {
+        const descendants = descendantsByParent.get(pid) ?? []
+        return descendants.every((d) => !leafSet.has(d))
+      })
       setCheckedKeys(targetLeafChecked)
-      setHalfCheckedKeys(currentIds.filter((id) => !leafKeys.has(id)))
+      setHalfCheckedKeys(nonLeafSelected)
+      setPreservedParentKeys(orphans)
     }
     setModalOpen(true)
   }
@@ -177,7 +210,7 @@ export default function RoleList() {
       const values = await form.validateFields()
       setSubmitting(true)
 
-      const allSelectedKeys = Array.from(new Set([...checkedKeys, ...halfCheckedKeys]))
+      const allSelectedKeys = Array.from(new Set([...checkedKeys, ...halfCheckedKeys, ...preservedParentKeys]))
       const selectedMenuIds = allSelectedKeys.map((k) => String(k).trim()).filter(Boolean)
 
       if (editingRole) {
@@ -422,8 +455,15 @@ export default function RoleList() {
                 onCheck={(keys, info) => {
                   if (editingRole?.code !== RoleCodes.Admin) {
                     const checked = Array.isArray(keys) ? keys : keys.checked
+                    const checkedSet = new Set(checked.map(String))
                     setCheckedKeys(checked)
                     setHalfCheckedKeys(info.halfCheckedKeys || [])
+                    setPreservedParentKeys((prev) =>
+                      prev.filter((pid) => {
+                        const descendants = descendantsByParent.get(pid) ?? []
+                        return descendants.every((d) => !checkedSet.has(d))
+                      })
+                    )
                   }
                 }}
                 treeData={treeData}

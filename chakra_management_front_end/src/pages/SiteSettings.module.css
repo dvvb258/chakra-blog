@@ -485,10 +485,9 @@
 
 /* 吸底操作浮动栏 */
 .stickyBottomBar {
-  position: fixed;
+  position: sticky;
   bottom: 0;
-  right: 0;
-  left: 200px; /* 匹配侧边栏默认宽度 */
+  margin: 24px -28px -28px -28px;
   background: rgba(255, 255, 255, 0.92);
   backdrop-filter: blur(12px);
   border-top: 1px solid #e2e8f0;
@@ -498,12 +497,11 @@
   justify-content: space-between;
   box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.04);
   z-index: 99;
-  transition: left 0.2s;
 }
 
 @media (max-width: 768px) {
   .stickyBottomBar {
-    left: 0;
+    margin: 20px -16px -16px -16px;
     padding: 10px 16px;
   }
 }

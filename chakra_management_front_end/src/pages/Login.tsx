@@ -18,6 +18,7 @@ export default function Login() {
   const [githubEnabled, setGithubEnabled] = useState(false)
   const [authError, setAuthError] = useState<string | null>(null)
   const handledCodeRef = useRef<string | null>(null)
+  const isBindInFlightRef = useRef(false)
 
   // 挂载时探测系统特性（动态判断是否启用 GitHub 登录）
   useEffect(() => {
@@ -45,7 +46,7 @@ export default function Login() {
       }
     }
 
-    const isBindCallback = Boolean(code && action === 'bind')
+    const isBindCallback = isBindInFlightRef.current || Boolean(code && action === 'bind')
     const authorizedRoute = user
       ? getFirstAuthorizedRoute(user.menus, isAdminRole(user.role))
       : '/login'
@@ -80,7 +81,7 @@ export default function Login() {
     // 区分“账号绑定”流程还是“登录”流程
     const action = sessionStorage.getItem('github_action')
     if (action === 'bind') {
-      sessionStorage.removeItem('github_action')
+      isBindInFlightRef.current = true
       try {
         const updatedUser = await bindGithub(code, state)
         setUser(updatedUser)
@@ -91,6 +92,8 @@ export default function Login() {
         message.error(errMsg)
         navigate('/users', { replace: true })
       } finally {
+        sessionStorage.removeItem('github_action')
+        isBindInFlightRef.current = false
         setGithubLoading(false)
       }
       return

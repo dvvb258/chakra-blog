@@ -1,7 +1,7 @@
 import { create } from 'zustand'
 import type { UserDto } from '@/types'
 import * as authApi from '@/api/auth'
-import { registerAuthCallbacks, setClientToken } from '@/api/client'
+import { bumpAuthEpoch, registerAuthCallbacks, setClientToken } from '@/api/client'
 
 interface AuthState {
   user: UserDto | null
@@ -37,6 +37,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ loading: true, sessionError: null })
     try {
       const data = await authApi.login({ account, password })
+      bumpAuthEpoch()
       localStorage.setItem('accessToken', data.accessToken)
       localStorage.setItem('refreshToken', data.refreshToken)
       localStorage.setItem('user', JSON.stringify(data.user))
@@ -59,6 +60,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     set({ loading: true, sessionError: null })
     try {
       const data = await authApi.githubLogin({ code, state })
+      bumpAuthEpoch()
       localStorage.setItem('accessToken', data.accessToken)
       localStorage.setItem('refreshToken', data.refreshToken)
       localStorage.setItem('user', JSON.stringify(data.user))
@@ -87,6 +89,7 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     } catch {
       // 退出接口异常不阻塞前端清理流程
     } finally {
+      bumpAuthEpoch()
       setClientToken(null)
       localStorage.removeItem('accessToken')
       localStorage.removeItem('refreshToken')

@@ -9,8 +9,9 @@ export interface RecentArticleDto {
   id: string | number
   title: string
   category: string
-  views: number
+  views: string | number
   author: string
+  status?: number
   createdAt: string
 }
 
@@ -20,9 +21,9 @@ export interface TrendItemDto {
 }
 
 export interface DashboardSummaryDto {
-  totalVisits: number
+  totalVisits: string | number
   totalArticles: number
-  totalViews: number
+  totalViews: string | number
   totalSeries: number
   categoryDistribution: CategoryStatDto[]
   recentArticles: RecentArticleDto[]

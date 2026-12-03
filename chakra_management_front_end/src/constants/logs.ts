@@ -3,11 +3,14 @@
  */
 export const AuditModules = {
   Article: '文章管理',
+  Category: '分类管理',
   Series: '专栏管理',
   Role: '权限管理',
   User: '用户管理',
   Profile: '个人中心',
   Auth: '身份认证',
+  Settings: '站点设置',
+  System: '系统业务',
 } as const
 
 export type AuditModuleType = typeof AuditModules[keyof typeof AuditModules]
@@ -17,11 +20,14 @@ export type AuditModuleType = typeof AuditModules[keyof typeof AuditModules]
  */
 export const AUDIT_MODULE_COLORS: Record<string, string> = {
   [AuditModules.Article]: 'blue',
+  [AuditModules.Category]: 'lime',
   [AuditModules.Series]: 'purple',
   [AuditModules.Role]: 'geekblue',
   [AuditModules.User]: 'cyan',
   [AuditModules.Profile]: 'green',
   [AuditModules.Auth]: 'orange',
+  [AuditModules.Settings]: 'gold',
+  [AuditModules.System]: 'default',
 }
 
 /**

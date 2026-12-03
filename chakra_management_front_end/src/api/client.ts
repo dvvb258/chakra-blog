@@ -59,12 +59,17 @@ client.interceptors.request.use((config) => {
   return config
 })
 
-// 并发刷新互斥锁与排队订阅队列
+// 并发刷新互斥锁、排队订阅队列与会话代际号（防退出登录后飞行中的刷新写回旧会话）
+let authEpoch = 0
 let isRefreshing = false
 let refreshSubscribers: Array<{
   resolve: (newToken: string) => void
   reject: (error: Error) => void
 }> = []
+
+export function bumpAuthEpoch() {
+  authEpoch += 1
+}
 
 function onRefreshed(token: string) {
   const subscribers = refreshSubscribers
@@ -96,6 +101,7 @@ export function registerAuthCallbacks(callbacks: {
 }
 
 function clearSessionAndRedirect() {
+  bumpAuthEpoch()
   setClientToken(null)
   localStorage.removeItem('accessToken')
   localStorage.removeItem('refreshToken')
@@ -122,13 +128,15 @@ client.interceptors.response.use(
   async (error) => {
     const originalRequest = error.config as AxiosRequestConfig & { _retry?: boolean }
 
-    // 针对 401 且非登录/刷新接口的情况进行无感续期
+    // 针对 401 且非认证接口的情况进行无感续期
     if (
       error.response?.status === 401 &&
       originalRequest &&
       !originalRequest._retry &&
       !originalRequest.url?.includes('/auth/login') &&
-      !originalRequest.url?.includes('/auth/refresh')
+      !originalRequest.url?.includes('/auth/refresh') &&
+      !originalRequest.url?.includes('/auth/github') &&
+      !originalRequest.url?.includes('/auth/revoke')
     ) {
       const refreshToken = localStorage.getItem('refreshToken')
 
@@ -154,6 +162,7 @@ client.interceptors.response.use(
 
       originalRequest._retry = true
       isRefreshing = true
+      const refreshStartEpoch = authEpoch
 
       try {
         const apiPrefix = BASE_URL ? `${BASE_URL.replace(/\/+$/, '')}/api` : '/api'
@@ -163,6 +172,11 @@ client.interceptors.response.use(
           { refreshToken },
           { headers: { 'Content-Type': 'application/json' }, timeout: 20000, withCredentials: true }
         )
+
+        // 若刷新请求飞行期间发生主动登出或重新登录，放弃回写过时会话
+        if (authEpoch !== refreshStartEpoch) {
+          throw new Error('会话状态已变更，已终止旧令牌续期')
+        }
 
         if (res.data?.code === 200 && res.data.data?.accessToken) {
           const { accessToken: newAccessToken, refreshToken: newRefreshToken } = res.data.data

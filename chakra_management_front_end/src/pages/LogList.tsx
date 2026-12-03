@@ -65,6 +65,7 @@ export default function LogList() {
   const [auditTraceId, setAuditTraceId] = useState('')
   const [auditStatus, setAuditStatus] = useState<boolean | undefined>(undefined)
   const [auditDateRange, setAuditDateRange] = useState<[dayjs.Dayjs | null, dayjs.Dayjs | null] | null>(null)
+  const [auditResetTick, setAuditResetTick] = useState(0)
 
   // === 异常日志状态 ===
   const [exLoading, setExLoading] = useState(false)
@@ -75,6 +76,7 @@ export default function LogList() {
   const [exKeyword, setExKeyword] = useState('')
   const [exTraceId, setExTraceId] = useState('')
   const [exDateRange, setExDateRange] = useState<[dayjs.Dayjs | null, dayjs.Dayjs | null] | null>(null)
+  const [exResetTick, setExResetTick] = useState(0)
 
   // === 弹窗详情状态 ===
   const [selectedException, setSelectedException] = useState<ExceptionLogDto | null>(null)
@@ -128,11 +130,13 @@ export default function LogList() {
 
   useEffect(() => {
     if (activeTab === 'audit' && canViewAudit) {
+      void auditResetTick
       fetchAuditLogs()
     } else if (activeTab === 'exceptions' && canViewException) {
+      void exResetTick
       fetchExceptionLogs()
     }
-  }, [activeTab, canViewAudit, canViewException, fetchAuditLogs, fetchExceptionLogs])
+  }, [activeTab, canViewAudit, canViewException, auditResetTick, exResetTick, fetchAuditLogs, fetchExceptionLogs])
 
   // 重置审计筛选
   const handleResetAudit = () => {
@@ -142,6 +146,7 @@ export default function LogList() {
     setAuditStatus(undefined)
     setAuditDateRange(null)
     setAuditPage(1)
+    setAuditResetTick((n) => n + 1)
   }
 
   // 重置异常筛选
@@ -150,6 +155,7 @@ export default function LogList() {
     setExTraceId('')
     setExDateRange(null)
     setExPage(1)
+    setExResetTick((n) => n + 1)
   }
 
   // 文本截断辅助函数（截取前 max 个字）
@@ -541,13 +547,12 @@ export default function LogList() {
 
                     <Col xs={24} sm={12} md={3}>
                       <Select
-                        placeholder="执行状态"
+                        placeholder="全部状态"
                         allowClear
                         value={auditStatus}
                         onChange={setAuditStatus}
                         style={{ width: '100%' }}
                         options={[
-                          { label: '全部状态', value: undefined as unknown as boolean },
                           { label: '执行成功', value: true },
                           { label: '执行失败', value: false },
                         ]}
@@ -576,10 +581,7 @@ export default function LogList() {
                         </Button>
                         <Button
                           icon={<ReloadOutlined />}
-                          onClick={() => {
-                            handleResetAudit()
-                            setTimeout(fetchAuditLogs, 0)
-                          }}
+                          onClick={handleResetAudit}
                         >
                           重置
                         </Button>
@@ -674,10 +676,7 @@ export default function LogList() {
                         </Button>
                         <Button
                           icon={<ReloadOutlined />}
-                          onClick={() => {
-                            handleResetEx()
-                            setTimeout(fetchExceptionLogs, 0)
-                          }}
+                          onClick={handleResetEx}
                         >
                           重置
                         </Button>
