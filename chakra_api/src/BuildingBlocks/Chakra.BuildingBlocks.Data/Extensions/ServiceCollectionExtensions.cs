@@ -1,0 +1,120 @@
+using Chakra.BuildingBlocks.Core.Abstractions;
+using Chakra.BuildingBlocks.Data.Dapper;
+using Chakra.BuildingBlocks.Data.Interceptors;
+using Chakra.BuildingBlocks.Data.Locking;
+using Chakra.BuildingBlocks.Data.Migrations;
+using Chakra.BuildingBlocks.Data.Outbox;
+using Chakra.BuildingBlocks.Data.Persistence;
+using Dapper;
+using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.DependencyInjection.Extensions;
+using Npgsql;
+using Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure;
+
+namespace Chakra.BuildingBlocks.Data.Extensions;
+
+/// <summary>
+/// Dependency injection extensions for the ChakraCore data access foundation.
+/// </summary>
+public static class ServiceCollectionExtensions
+{
+    /// <summary>
+    /// Registers shared PostgreSQL data source, Dapper snake_case mapping, distributed lock,
+    /// outbox infrastructure, and scoped persistence interceptors.
+    /// </summary>
+    /// <param name="services">Service collection.</param>
+    /// <param name="configuration">Application configuration.</param>
+    /// <returns>The updated service collection.</returns>
+    public static IServiceCollection AddBuildingBlocksData(
+        this IServiceCollection services,
+        IConfiguration configuration)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+
+        DefaultTypeMap.MatchNamesWithUnderscores = true;
+
+        var connectionString = configuration.GetConnectionString("DefaultConnection");
+        if (!string.IsNullOrWhiteSpace(connectionString))
+        {
+            services.TryAddSingleton(_ => new NpgsqlDataSourceBuilder(connectionString).Build());
+        }
+
+        services.TryAddSingleton<IDbConnectionFactory, NpgsqlConnectionFactory>();
+        services.TryAddSingleton<OutboxWakeupChannel>();
+        services.TryAddSingleton<IntegrationEventRegistry>();
+        services.TryAddSingleton<IDistributedLock, PgDistributedLock>();
+        services.TryAddTransient<ModuleMigrator>();
+
+        // Register persistence interceptors as Scoped to match DbContext and scoped IPublisher/ICurrentUser lifetimes.
+        services.TryAddScoped<DomainEventInterceptor>();
+        services.TryAddScoped<AuditableEntityInterceptor>();
+        services.TryAddScoped<OutboxSaveChangesInterceptor>();
+
+        return services;
+    }
+
+    /// <summary>
+    /// Registers a module <see cref="ModuleDbContext"/> with standardized PostgreSQL options,
+    /// snake_case naming conventions, and the fixed-order scoped interceptor pipeline.
+    /// Never uses <c>AddDbContextPool</c> because interceptors depend on scoped services.
+    /// </summary>
+    /// <typeparam name="TDbContext">Module <see cref="ModuleDbContext"/> type.</typeparam>
+    /// <param name="services">Service collection.</param>
+    /// <param name="configuration">Application configuration.</param>
+    /// <param name="schema">Owned PostgreSQL schema.</param>
+    /// <param name="order">Startup migration order (lower runs first).</param>
+    /// <param name="npgsqlOptionsAction">Optional Npgsql builder customization.</param>
+    /// <returns>The updated service collection.</returns>
+    public static IServiceCollection AddModuleDbContext<TDbContext>(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        string schema,
+        int order = 100,
+        Action<NpgsqlDbContextOptionsBuilder>? npgsqlOptionsAction = null)
+        where TDbContext : ModuleDbContext
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        ArgumentNullException.ThrowIfNull(configuration);
+        ArgumentException.ThrowIfNullOrWhiteSpace(schema);
+
+        var connectionString = configuration.GetConnectionString("DefaultConnection")
+            ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection must be configured.");
+
+        services.AddSingleton(new ModuleDbContextRegistration(typeof(TDbContext), schema, order));
+
+        services.AddDbContext<TDbContext>((sp, options) =>
+        {
+            var dataSource = sp.GetService<NpgsqlDataSource>();
+            if (dataSource is not null)
+            {
+                options.UseNpgsql(dataSource, npgsql =>
+                {
+                    npgsql.MigrationsHistoryTable("__ef_migrations_history", schema);
+                    npgsql.MigrationsAssembly(typeof(TDbContext).Assembly.FullName);
+                    npgsqlOptionsAction?.Invoke(npgsql);
+                });
+            }
+            else
+            {
+                options.UseNpgsql(connectionString, npgsql =>
+                {
+                    npgsql.MigrationsHistoryTable("__ef_migrations_history", schema);
+                    npgsql.MigrationsAssembly(typeof(TDbContext).Assembly.FullName);
+                    npgsqlOptionsAction?.Invoke(npgsql);
+                });
+            }
+
+            options
+                .UseSnakeCaseNamingConvention()
+                .AddInterceptors(
+                    sp.GetRequiredService<DomainEventInterceptor>(),
+                    sp.GetRequiredService<AuditableEntityInterceptor>(),
+                    sp.GetRequiredService<OutboxSaveChangesInterceptor>());
+        });
+
+        return services;
+    }
+}

@@ -1,11 +1,15 @@
 <Solution>
-  <Folder Name="/ApiHost/">
-    <Project Path="src/ApiHost/ApiHost.csproj" />
+  <Folder Name="/src/" />
+  <Folder Name="/src/BuildingBlocks/">
+    <Project Path="src/BuildingBlocks/Chakra.BuildingBlocks.Core/Chakra.BuildingBlocks.Core.csproj" />
+    <Project Path="src/BuildingBlocks/Chakra.BuildingBlocks.Data/Chakra.BuildingBlocks.Data.csproj" />
+    <Project Path="src/BuildingBlocks/Chakra.BuildingBlocks.Web/Chakra.BuildingBlocks.Web.csproj" />
   </Folder>
-  <Folder Name="/SharedKernel/">
-    <Project Path="src/SharedKernel/SharedKernel.csproj" />
+  <Folder Name="/src/Host/">
+    <Project Path="src/Host/Chakra.ApiHost/Chakra.ApiHost.csproj" />
   </Folder>
-  <Folder Name="/Tests/">
+  <Folder Name="/tests/">
+    <Project Path="tests/Chakra.Tests.Architecture/Chakra.Tests.Architecture.csproj" />
     <Project Path="tests/Chakra.Tests.Unit/Chakra.Tests.Unit.csproj" />
   </Folder>
 </Solution>

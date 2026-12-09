@@ -1,7 +1,7 @@
 using System.Runtime.CompilerServices;
-using SharedKernel.Domain;
+using Chakra.BuildingBlocks.Core.Domain;
 
-namespace ChakraCore.Tests.Unit;
+namespace Chakra.Tests.Unit;
 
 internal static class TestModuleInitializer
 {

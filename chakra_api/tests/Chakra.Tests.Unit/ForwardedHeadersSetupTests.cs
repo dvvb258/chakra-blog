@@ -1,5 +1,5 @@
 using System.Net;
-using ApiHost.Infrastructure;
+using Chakra.BuildingBlocks.Web.Extensions;
 using FluentAssertions;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Xunit;
 
-namespace ChakraCore.Tests.Unit;
+namespace Chakra.Tests.Unit;
 
 public class ForwardedHeadersSetupTests
 {

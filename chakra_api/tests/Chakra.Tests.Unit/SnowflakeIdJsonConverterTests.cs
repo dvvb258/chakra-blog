@@ -1,9 +1,9 @@
 using System.Text.Json;
-using ApiHost.JsonConverters;
+using Chakra.BuildingBlocks.Web.Json;
 using FluentAssertions;
 using Xunit;
 
-namespace ChakraCore.Tests.Unit;
+namespace Chakra.Tests.Unit;
 
 public class SnowflakeIdJsonConverterTests
 {

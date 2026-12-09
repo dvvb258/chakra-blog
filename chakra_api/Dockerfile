@@ -12,21 +12,23 @@ ARG BUILD_CONFIGURATION=Release
 WORKDIR /src
 COPY ["Directory.Build.props", "."]
 COPY ["Directory.Packages.props", "."]
-COPY ["src/ApiHost/ApiHost.csproj", "src/ApiHost/"]
-COPY ["src/SharedKernel/SharedKernel.csproj", "src/SharedKernel/"]
+COPY ["src/Host/Chakra.ApiHost/Chakra.ApiHost.csproj", "src/Host/Chakra.ApiHost/"]
+COPY ["src/BuildingBlocks/Chakra.BuildingBlocks.Core/Chakra.BuildingBlocks.Core.csproj", "src/BuildingBlocks/Chakra.BuildingBlocks.Core/"]
+COPY ["src/BuildingBlocks/Chakra.BuildingBlocks.Data/Chakra.BuildingBlocks.Data.csproj", "src/BuildingBlocks/Chakra.BuildingBlocks.Data/"]
+COPY ["src/BuildingBlocks/Chakra.BuildingBlocks.Web/Chakra.BuildingBlocks.Web.csproj", "src/BuildingBlocks/Chakra.BuildingBlocks.Web/"]
 RUN --mount=type=cache,target=/root/.nuget/packages \
-    dotnet restore "./src/ApiHost/ApiHost.csproj"
+    dotnet restore "./src/Host/Chakra.ApiHost/Chakra.ApiHost.csproj"
 COPY . .
-WORKDIR "/src/src/ApiHost"
+WORKDIR "/src/src/Host/Chakra.ApiHost"
 RUN --mount=type=cache,target=/root/.nuget/packages \
-    dotnet build "./ApiHost.csproj" -c $BUILD_CONFIGURATION -o /app/build
+    dotnet build "./Chakra.ApiHost.csproj" -c $BUILD_CONFIGURATION -o /app/build
 
 FROM build AS publish
 ARG BUILD_CONFIGURATION=Release
 RUN --mount=type=cache,target=/root/.nuget/packages \
-    dotnet publish "./ApiHost.csproj" -c $BUILD_CONFIGURATION -o /app/publish /p:UseAppHost=false
+    dotnet publish "./Chakra.ApiHost.csproj" -c $BUILD_CONFIGURATION -o /app/publish /p:UseAppHost=false
 
 FROM base AS final
 WORKDIR /app
 COPY --from=publish /app/publish .
-ENTRYPOINT ["dotnet", "ChakraCore.ApiHost.dll"]
+ENTRYPOINT ["dotnet", "Chakra.ApiHost.dll"]

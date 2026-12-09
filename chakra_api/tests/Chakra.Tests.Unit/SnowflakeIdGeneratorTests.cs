@@ -1,8 +1,8 @@
+using Chakra.BuildingBlocks.Core.Domain;
 using FluentAssertions;
-using SharedKernel.Domain;
 using Xunit;
 
-namespace ChakraCore.Tests.Unit;
+namespace Chakra.Tests.Unit;
 
 public class SnowflakeIdGeneratorTests
 {

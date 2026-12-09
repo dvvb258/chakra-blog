@@ -6,22 +6,25 @@
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
-    <AssemblyName>ChakraCore.Tests.Unit</AssemblyName>
+    <AssemblyName>Chakra.Tests.Unit</AssemblyName>
   </PropertyGroup>
 
   <ItemGroup>
+    <PackageReference Include="FluentAssertions" />
+    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio">
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
       <PrivateAssets>all</PrivateAssets>
     </PackageReference>
-    <PackageReference Include="FluentAssertions" />
   </ItemGroup>
 
   <ItemGroup>
-    <ProjectReference Include="..\..\src\SharedKernel\SharedKernel.csproj" />
-    <ProjectReference Include="..\..\src\ApiHost\ApiHost.csproj" />
+    <ProjectReference Include="..\..\src\BuildingBlocks\Chakra.BuildingBlocks.Core\Chakra.BuildingBlocks.Core.csproj" />
+    <ProjectReference Include="..\..\src\BuildingBlocks\Chakra.BuildingBlocks.Data\Chakra.BuildingBlocks.Data.csproj" />
+    <ProjectReference Include="..\..\src\BuildingBlocks\Chakra.BuildingBlocks.Web\Chakra.BuildingBlocks.Web.csproj" />
+    <ProjectReference Include="..\..\src\Host\Chakra.ApiHost\Chakra.ApiHost.csproj" />
   </ItemGroup>
 
 </Project>
