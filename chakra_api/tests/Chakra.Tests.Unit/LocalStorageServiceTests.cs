@@ -1,6 +1,5 @@
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -47,7 +46,6 @@ public class LocalStorageServiceTests
         var service = new LocalStorageService(
             options,
             env,
-            new HttpContextAccessor(),
             NullLogger<LocalStorageService>.Instance);
 
         await service.DeleteAsync("/uploads/../sensitive_config.json");
@@ -84,7 +82,6 @@ public class LocalStorageServiceTests
         var service = new LocalStorageService(
             options,
             env,
-            new HttpContextAccessor(),
             NullLogger<LocalStorageService>.Instance);
 
         await service.DeleteAsync("/uploads/photo.jpg");

@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace Platform.Application.Common;
 
 /// <summary>
@@ -6,57 +8,46 @@ namespace Platform.Application.Common;
 public sealed class S3StorageSettings
 {
     /// <summary>
-    /// Legacy configuration section name kept for backward compatibility.
+    /// Configuration section name.
     /// </summary>
-    public const string SectionName = "S3Storage";
+    public const string SectionName = "Storage:S3";
 
     /// <summary>
     /// S3 service endpoint URL.
     /// </summary>
+    [Required(AllowEmptyStrings = false)]
+    [Url]
     public string ServiceUrl { get; set; } = string.Empty;
-
-    /// <summary>
-    /// Alias for <see cref="ServiceUrl"/>.
-    /// </summary>
-    public string Endpoint
-    {
-        get => ServiceUrl;
-        set => ServiceUrl = value;
-    }
 
     /// <summary>
     /// S3 access key ID.
     /// </summary>
+    [Required(AllowEmptyStrings = false)]
     public string AccessKey { get; set; } = string.Empty;
 
     /// <summary>
     /// S3 secret access key.
     /// </summary>
+    [Required(AllowEmptyStrings = false)]
     public string SecretKey { get; set; } = string.Empty;
 
     /// <summary>
     /// Target bucket name.
     /// </summary>
+    [Required(AllowEmptyStrings = false)]
     public string BucketName { get; set; } = string.Empty;
-
-    /// <summary>
-    /// Alias for <see cref="BucketName"/>.
-    /// </summary>
-    public string Bucket
-    {
-        get => BucketName;
-        set => BucketName = value;
-    }
 
     /// <summary>
     /// Storage region (default: <c>auto</c>).
     /// </summary>
+    [Required(AllowEmptyStrings = false)]
     public string Region { get; set; } = "auto";
 
     /// <summary>
     /// Optional public CDN or bucket base URL.
     /// </summary>
-    public string PublicUrl { get; set; } = string.Empty;
+    [Url]
+    public string? PublicUrl { get; set; }
 
     /// <summary>
     /// Whether to force path-style S3 addressing (default: <c>true</c>).

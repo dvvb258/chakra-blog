@@ -31,7 +31,7 @@ public static class ForwardedHeadersSetup
         var forwardLimit = configuration.GetValue<int?>("ReverseProxy:ForwardLimit");
         options.ForwardLimit = forwardLimit is > 0 ? forwardLimit.Value : 2;
 
-        // Trust RFC 1918 private ranges and IPv6 ULA by default for local/Docker bridge proxies.
+        // Trust RFC 1918 private ranges and IPv6 ULA by default for Docker/local reverse proxies.
         var trustPrivateNetworks = configuration.GetValue<bool?>("ReverseProxy:TrustPrivateNetworks") ?? true;
         if (trustPrivateNetworks)
         {
@@ -41,43 +41,14 @@ public static class ForwardedHeadersSetup
             }
         }
 
-        foreach (var address in ParseConfiguredValues(configuration, "ReverseProxy:KnownProxies"))
+        foreach (var address in configuration.GetSection("ReverseProxy:KnownProxies").Get<string[]>() ?? [])
         {
-            options.KnownProxies.Add(IPAddress.Parse(address));
+            options.KnownProxies.Add(IPAddress.Parse(address.Trim()));
         }
 
-        foreach (var network in ParseConfiguredValues(configuration, "ReverseProxy:KnownNetworks"))
+        foreach (var network in configuration.GetSection("ReverseProxy:KnownNetworks").Get<string[]>() ?? [])
         {
-            options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network));
-        }
-    }
-
-    private static IEnumerable<string> ParseConfiguredValues(IConfiguration configuration, string sectionKey)
-    {
-        var section = configuration.GetSection(sectionKey);
-        var items = section.Get<string[]>();
-        if (items is { Length: > 0 })
-        {
-            foreach (var item in items)
-            {
-                if (!string.IsNullOrWhiteSpace(item))
-                {
-                    yield return item.Trim();
-                }
-            }
-
-            yield break;
-        }
-
-        var raw = section.Value;
-        if (string.IsNullOrWhiteSpace(raw))
-        {
-            yield break;
-        }
-
-        foreach (var part in raw.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
-        {
-            yield return part;
+            options.KnownIPNetworks.Add(System.Net.IPNetwork.Parse(network.Trim()));
         }
     }
 }

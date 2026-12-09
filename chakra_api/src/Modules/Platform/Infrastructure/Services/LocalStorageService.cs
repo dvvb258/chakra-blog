@@ -1,5 +1,4 @@
 using Microsoft.AspNetCore.Hosting;
-using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Platform.Application.Common;
@@ -15,25 +14,21 @@ public sealed class LocalStorageService : IStorageService
 {
     private readonly LocalStorageSettings _settings;
     private readonly IWebHostEnvironment _environment;
-    private readonly IHttpContextAccessor _httpContextAccessor;
     private readonly ILogger<LocalStorageService> _logger;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="LocalStorageService"/> class.
     /// </summary>
-    /// <param name="options">Local storage options.</param>
+    /// <param name="options">Validated local storage options.</param>
     /// <param name="environment">Web host environment.</param>
-    /// <param name="httpContextAccessor">HTTP context accessor.</param>
     /// <param name="logger">Logger instance.</param>
     public LocalStorageService(
         IOptions<LocalStorageSettings> options,
         IWebHostEnvironment environment,
-        IHttpContextAccessor httpContextAccessor,
         ILogger<LocalStorageService> logger)
     {
         _settings = options.Value;
         _environment = environment;
-        _httpContextAccessor = httpContextAccessor;
         _logger = logger;
     }
 
@@ -46,47 +41,18 @@ public sealed class LocalStorageService : IStorageService
     {
         ArgumentNullException.ThrowIfNull(stream);
 
-        var uploadDir = string.IsNullOrWhiteSpace(_settings.UploadDir) ? "uploads" : _settings.UploadDir.Trim();
-        var physicalBasePath = Path.IsPathRooted(uploadDir)
-            ? uploadDir
-            : Path.Combine(_environment.ContentRootPath, uploadDir);
-
-        var now = DateTime.UtcNow;
-        var relativeSubDir = Path.Combine(now.ToString("yyyy"), now.ToString("MM"));
-        var physicalTargetDir = Path.Combine(physicalBasePath, relativeSubDir);
-
-        try
-        {
-            if (!Directory.Exists(physicalTargetDir))
-            {
-                Directory.CreateDirectory(physicalTargetDir);
-            }
-        }
-        catch (UnauthorizedAccessException ex)
-        {
-            _logger.LogError(ex, "Insufficient permissions to create local upload directory: {Path}", physicalTargetDir);
-            throw new BusinessException(
-                $"Local storage directory [{physicalTargetDir}] is not writable. Check volume permissions.",
-                500,
-                "PLATFORM.STORAGE_PERMISSION_DENIED");
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to create local upload directory: {Path}", physicalTargetDir);
-            throw new BusinessException(
-                $"Failed to prepare local storage directory: {ex.Message}",
-                500,
-                "PLATFORM.STORAGE_ERROR");
-        }
-
-        var uniqueId = SnowflakeIdGenerator.NextId().ToString();
         var ext = Path.GetExtension(fileName).ToLowerInvariant();
         if (string.IsNullOrWhiteSpace(ext))
         {
-            ext = ".jpg";
+            throw new BusinessException("File extension is required.", 400, "PLATFORM.MISSING_FILE_EXTENSION");
         }
 
-        var finalFileName = $"{uniqueId}{ext}";
+        var now = DateTime.UtcNow;
+        var physicalBasePath = _settings.ResolvePhysicalRoot(_environment.ContentRootPath);
+        var physicalTargetDir = Path.Combine(physicalBasePath, now.ToString("yyyy"), now.ToString("MM"));
+        Directory.CreateDirectory(physicalTargetDir);
+
+        var finalFileName = $"{SnowflakeIdGenerator.NextId()}{ext}";
         var physicalFilePath = Path.Combine(physicalTargetDir, finalFileName);
 
         if (stream.CanSeek)
@@ -94,38 +60,17 @@ public sealed class LocalStorageService : IStorageService
             stream.Position = 0;
         }
 
-        try
+        await using (var fileStream = new FileStream(physicalFilePath, FileMode.Create, FileAccess.Write, FileShare.None))
         {
-            await using var fileStream = new FileStream(physicalFilePath, FileMode.Create, FileAccess.Write, FileShare.None);
             await stream.CopyToAsync(fileStream, cancellationToken);
-        }
-        catch (UnauthorizedAccessException ex)
-        {
-            _logger.LogError(ex, "Insufficient permissions to write uploaded file: {Path}", physicalFilePath);
-            throw new BusinessException(
-                $"Failed to write local storage file [{physicalFilePath}] due to insufficient permissions.",
-                500,
-                "PLATFORM.STORAGE_PERMISSION_DENIED");
         }
 
         _logger.LogInformation("Stored file locally at {Path}", physicalFilePath);
 
-        var requestPath = string.IsNullOrWhiteSpace(_settings.RequestPath) ? "/uploads" : _settings.RequestPath.Trim();
-        if (!requestPath.StartsWith('/'))
-        {
-            requestPath = "/" + requestPath;
-        }
-
-        requestPath = requestPath.TrimEnd('/');
-        var urlSubPath = $"{requestPath}/{now:yyyy}/{now:MM}/{finalFileName}";
-
-        if (!string.IsNullOrWhiteSpace(_settings.PublicUrl))
-        {
-            return $"{_settings.PublicUrl.TrimEnd('/')}{urlSubPath}";
-        }
-
-        _ = _httpContextAccessor;
-        return urlSubPath;
+        var urlSubPath = $"{_settings.GetNormalizedRequestPath()}/{now:yyyy}/{now:MM}/{finalFileName}";
+        return string.IsNullOrWhiteSpace(_settings.PublicUrl)
+            ? urlSubPath
+            : $"{_settings.PublicUrl.TrimEnd('/')}{urlSubPath}";
     }
 
     /// <inheritdoc />
@@ -136,56 +81,39 @@ public sealed class LocalStorageService : IStorageService
             return Task.CompletedTask;
         }
 
-        try
+        var requestPath = _settings.GetNormalizedRequestPath();
+        var pathOnly = Uri.TryCreate(fileUrl, UriKind.Absolute, out var uri)
+            ? uri.AbsolutePath
+            : fileUrl;
+
+        if (!pathOnly.StartsWith(requestPath + "/", StringComparison.OrdinalIgnoreCase))
         {
-            var uploadDir = string.IsNullOrWhiteSpace(_settings.UploadDir) ? "uploads" : _settings.UploadDir.Trim();
-            var physicalBasePath = Path.IsPathRooted(uploadDir)
-                ? uploadDir
-                : Path.Combine(_environment.ContentRootPath, uploadDir);
-
-            var requestPath = string.IsNullOrWhiteSpace(_settings.RequestPath) ? "/uploads" : _settings.RequestPath.Trim();
-            if (!requestPath.StartsWith('/'))
-            {
-                requestPath = "/" + requestPath;
-            }
-
-            var pathOnly = Uri.TryCreate(fileUrl, UriKind.Absolute, out var uri)
-                ? uri.AbsolutePath
-                : fileUrl;
-
-            if (pathOnly.StartsWith(requestPath, StringComparison.OrdinalIgnoreCase))
-            {
-                var relativePath = pathOnly[requestPath.Length..].TrimStart('/', '\\');
-                var physicalPath = Path.Combine(physicalBasePath, relativePath);
-
-                var fullBasePath = Path.GetFullPath(physicalBasePath);
-                if (!fullBasePath.EndsWith(Path.DirectorySeparatorChar.ToString(), StringComparison.Ordinal))
-                {
-                    fullBasePath += Path.DirectorySeparatorChar;
-                }
-
-                var fullTargetPath = Path.GetFullPath(physicalPath);
-
-                // Ensure the resolved path stays strictly inside the configured upload root.
-                if (!fullTargetPath.StartsWith(fullBasePath, StringComparison.OrdinalIgnoreCase))
-                {
-                    _logger.LogWarning(
-                        "Blocked path-traversal delete attempt outside upload root: {Url} -> {ResolvedPath}",
-                        fileUrl,
-                        fullTargetPath);
-                    return Task.CompletedTask;
-                }
-
-                if (File.Exists(fullTargetPath))
-                {
-                    File.Delete(fullTargetPath);
-                    _logger.LogInformation("Deleted local file at {Path}", fullTargetPath);
-                }
-            }
+            return Task.CompletedTask;
         }
-        catch (Exception ex)
+
+        var physicalBasePath = _settings.ResolvePhysicalRoot(_environment.ContentRootPath);
+        var relativePath = pathOnly[requestPath.Length..].TrimStart('/', '\\');
+
+        var fullBasePath = Path.GetFullPath(physicalBasePath);
+        if (!fullBasePath.EndsWith(Path.DirectorySeparatorChar))
         {
-            _logger.LogWarning(ex, "Failed to delete local file: {Url}", fileUrl);
+            fullBasePath += Path.DirectorySeparatorChar;
+        }
+
+        var fullTargetPath = Path.GetFullPath(Path.Combine(physicalBasePath, relativePath));
+        if (!fullTargetPath.StartsWith(fullBasePath, StringComparison.OrdinalIgnoreCase))
+        {
+            _logger.LogWarning(
+                "Blocked path-traversal delete attempt outside upload root: {Url} -> {ResolvedPath}",
+                fileUrl,
+                fullTargetPath);
+            return Task.CompletedTask;
+        }
+
+        if (File.Exists(fullTargetPath))
+        {
+            File.Delete(fullTargetPath);
+            _logger.LogInformation("Deleted local file at {Path}", fullTargetPath);
         }
 
         return Task.CompletedTask;

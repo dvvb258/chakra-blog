@@ -5,7 +5,7 @@ using SharedKernel.Application;
 namespace SharedKernel.Api;
 
 /// <summary>
-/// Reads authenticated user context from <see cref="HttpContext"/> claims.
+/// Reads authenticated user identity from <see cref="HttpContext"/> claims.
 /// </summary>
 public class CurrentUser : ICurrentUser
 {
@@ -25,28 +25,25 @@ public class CurrentUser : ICurrentUser
     {
         get
         {
-            var value = _httpContextAccessor.HttpContext?.User
-                .FindFirst(ClaimTypes.NameIdentifier)?.Value
-                ?? _httpContextAccessor.HttpContext?.User
-                .FindFirst("sub")?.Value
-                ?? _httpContextAccessor.HttpContext?.User
-                .FindFirst("nameid")?.Value
-                ?? _httpContextAccessor.HttpContext?.User
-                .FindFirst("id")?.Value;
+            var principal = _httpContextAccessor.HttpContext?.User;
+            var value = principal?.FindFirstValue(ClaimTypes.NameIdentifier)
+                        ?? principal?.FindFirstValue("sub");
 
             return long.TryParse(value, out var id) ? id : 0;
         }
     }
 
     /// <inheritdoc />
-    public string Username =>
-        _httpContextAccessor.HttpContext?.User
-            .FindFirst(ClaimTypes.Name)?.Value
-        ?? _httpContextAccessor.HttpContext?.User
-            .FindFirst("unique_name")?.Value
-        ?? _httpContextAccessor.HttpContext?.User
-            .FindFirst("name")?.Value
-        ?? string.Empty;
+    public string Username
+    {
+        get
+        {
+            var principal = _httpContextAccessor.HttpContext?.User;
+            return principal?.FindFirstValue(ClaimTypes.Name)
+                   ?? principal?.FindFirstValue("name")
+                   ?? string.Empty;
+        }
+    }
 
     /// <inheritdoc />
     public bool IsAuthenticated =>
@@ -56,19 +53,11 @@ public class CurrentUser : ICurrentUser
     public bool IsInRole(string role)
     {
         var user = _httpContextAccessor.HttpContext?.User;
-        if (user == null || string.IsNullOrWhiteSpace(role))
+        if (user is null || string.IsNullOrWhiteSpace(role))
         {
             return false;
         }
 
-        if (user.IsInRole(role))
-        {
-            return true;
-        }
-
-        var normalizedRole = role.Trim();
-        return user.Claims.Any(c =>
-            (c.Type == ClaimTypes.Role || c.Type == "role") &&
-            string.Equals(c.Value, normalizedRole, StringComparison.OrdinalIgnoreCase));
+        return user.IsInRole(role.Trim());
     }
 }

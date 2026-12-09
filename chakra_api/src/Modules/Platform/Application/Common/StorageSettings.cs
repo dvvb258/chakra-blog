@@ -1,3 +1,5 @@
+using System.ComponentModel.DataAnnotations;
+
 namespace Platform.Application.Common;
 
 /// <summary>
@@ -13,5 +15,6 @@ public sealed class StorageSettings
     /// <summary>
     /// Storage provider name: <c>Local</c> (default) or <c>S3</c>.
     /// </summary>
+    [Required(AllowEmptyStrings = false)]
     public string Provider { get; set; } = "Local";
 }
