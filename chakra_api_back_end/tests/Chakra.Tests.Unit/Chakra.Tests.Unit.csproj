@@ -21,9 +21,9 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\SharedKernel\SharedKernel.csproj" />
-    <ProjectReference Include="..\..\src\Modules\Content\Content.csproj" />
     <ProjectReference Include="..\..\src\Modules\Identity\Identity.csproj" />
     <ProjectReference Include="..\..\src\Modules\Logging\Logging.csproj" />
+    <ProjectReference Include="..\..\src\Modules\Platform\Platform.csproj" />
     <ProjectReference Include="..\..\src\ApiHost\ApiHost.csproj" />
   </ItemGroup>
 

@@ -1,11 +1,6 @@
 using System.IdentityModel.Tokens.Jwt;
 using System.Net;
 using System.Runtime.CompilerServices;
-using Content.Application.Settings.Commands;
-using Content.Application.Stats.Commands;
-using Content.Domain.Entities;
-using Content.Domain.Enums;
-using Content.Infrastructure.Data;
 using FluentAssertions;
 using Identity.Application.Common;
 using Identity.Application.Common.Interfaces;
@@ -29,6 +24,7 @@ using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Platform.Application.Settings.Commands;
 using SharedKernel.Application;
 using SharedKernel.Application.Behaviors;
 using SharedKernel.Application.Exceptions;
@@ -163,15 +159,6 @@ public class SecurityHardeningTests
         return new IdentityDbContext(options, new FakePublisher());
     }
 
-    private static BlogDbContext CreateBlogDb()
-    {
-        var options = new DbContextOptionsBuilder<BlogDbContext>()
-            .UseInMemoryDatabase(Guid.NewGuid().ToString())
-            .ConfigureWarnings(w => w.Ignore(InMemoryEventId.TransactionIgnoredWarning))
-            .Options;
-        return new BlogDbContext(options, new FakePublisher());
-    }
-
     [Theory]
     [InlineData("127.0.0.1", true)]
     [InlineData("::1", true)]
@@ -205,12 +192,11 @@ public class SecurityHardeningTests
     [Fact]
     public void Validators_ShouldRejectDangerousUrlsAndEmails()
     {
-        var siteValidator = new UpdateSiteSettingsCommandValidator();
-        siteValidator.Validate(new UpdateSiteSettingsCommand("""{"socials":{"github":"javascript:alert(1)"}}""")).IsValid.Should().BeFalse();
-        siteValidator.Validate(new UpdateSiteSettingsCommand("""{"socials":{"email":"mailto:evil@example.com"}}""")).IsValid.Should().BeFalse();
-        siteValidator.Validate(new UpdateSiteSettingsCommand("""{"avatar":"//evil.example.com/a.png"}""")).IsValid.Should().BeFalse();
-        siteValidator.Validate(new UpdateSiteSettingsCommand("""{"notFound":{"image":"javascript:alert(1)"}}""")).IsValid.Should().BeFalse();
-        siteValidator.Validate(new UpdateSiteSettingsCommand("""{"avatar":"/images/tech/default-avatar.svg","socials":{"github":"https://github.com/dvvb258/chakra-blog","email":"hi@example.com"}}""")).IsValid.Should().BeTrue();
+        var systemValidator = new UpdateSystemSettingsCommandValidator();
+        systemValidator.Validate(new UpdateSystemSettingsCommand("""{"contactEmail":"mailto:evil@example.com"}""")).IsValid.Should().BeFalse();
+        systemValidator.Validate(new UpdateSystemSettingsCommand("""{"avatar":"//evil.example.com/a.png"}""")).IsValid.Should().BeFalse();
+        systemValidator.Validate(new UpdateSystemSettingsCommand("""{"logo":"javascript:alert(1)"}""")).IsValid.Should().BeFalse();
+        systemValidator.Validate(new UpdateSystemSettingsCommand("""{"avatar":"/images/default-avatar.svg","contactEmail":"hi@example.com","url":"https://admin.example.com"}""")).IsValid.Should().BeTrue();
 
         var profileValidator = new UpdateProfileCommandValidator();
         profileValidator.Validate(new UpdateProfileCommand(1, new UpdateProfileRequest { Nickname = "Bob", AvatarUrl = "javascript:alert(1)" })).IsValid.Should().BeFalse();
@@ -408,43 +394,6 @@ public class SecurityHardeningTests
         queue.Entries[1].UserId.Should().BeNull();
         queue.Entries[1].Username.Should().Be("alice");
         queue.Entries[1].IsSuccess.Should().BeFalse();
-    }
-
-    [Fact]
-    public async Task StatsHandlers_ShouldRejectNonPublishedArticles_AndCapForgedVisitorsPerIp()
-    {
-        await using var db = CreateBlogDb();
-        using var cache = new MemoryCache(new MemoryCacheOptions());
-        var category = new Category("安全");
-        db.Categories.Add(category);
-
-        var draft = new Article("草稿文章", "正文", categoryId: category.Id, status: ArticleStatus.Draft);
-        var published = new Article("已发布文章", "正文", categoryId: category.Id, status: ArticleStatus.Published);
-        db.Articles.AddRange(draft, published);
-        await db.SaveChangesAsync();
-
-        var viewHandler = new IncrementArticleViewCommandHandler(db, cache);
-        var likeHandler = new IncrementArticleLikeCommandHandler(db, cache);
-        var unlikeHandler = new DecrementArticleLikeCommandHandler(db);
-
-        // 非公开文章在阅读/点赞/取消点赞接口一律返回 404，防止探测
-        await FluentActions.Awaiting(() => viewHandler.Handle(new IncrementArticleViewCommand(draft.Id, "127.0.0.1", "v_1"), CancellationToken.None))
-            .Should().ThrowAsync<NotFoundException>();
-        await FluentActions.Awaiting(() => likeHandler.Handle(new IncrementArticleLikeCommand(draft.Id, "127.0.0.1", "v_1"), CancellationToken.None))
-            .Should().ThrowAsync<NotFoundException>();
-        await FluentActions.Awaiting(() => unlikeHandler.Handle(new DecrementArticleLikeCommand(draft.Id, "127.0.0.1", "v_1"), CancellationToken.None))
-            .Should().ThrowAsync<NotFoundException>();
-
-        // 同一 IP 轮换大量 X-Visitor-Id 伪造刷赞，第 11 个起触发 429 拦截
-        for (var i = 1; i <= 10; i++)
-        {
-            await likeHandler.Handle(new IncrementArticleLikeCommand(published.Id, "203.0.113.9", $"vid_{i}"), CancellationToken.None);
-        }
-
-        var ex = await FluentActions.Awaiting(() =>
-            likeHandler.Handle(new IncrementArticleLikeCommand(published.Id, "203.0.113.9", "vid_11"), CancellationToken.None))
-            .Should().ThrowAsync<BusinessException>();
-        ex.Which.Code.Should().Be(429);
     }
 
     [Fact]

@@ -8,7 +8,6 @@ using Microsoft.AspNetCore.Mvc;
 using SharedKernel.Api;
 using SharedKernel.Application;
 using SharedKernel.Application.Attributes;
-using SharedKernel.Constants;
 
 namespace Identity.Controllers;
 
@@ -36,7 +35,7 @@ public class AdminRolesController : BaseApiController
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>角色列表</returns>
     [HttpGet]
-    [RequirePermission(Permissions.RoleView)]
+    [RequirePermission(IdentityPermissions.RoleView)]
     [ProducesResponseType(typeof(ApiResult<List<RoleDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetRolesAsync(CancellationToken cancellationToken)
     {
@@ -51,7 +50,7 @@ public class AdminRolesController : BaseApiController
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>新建角色信息</returns>
     [HttpPost]
-    [RequirePermission(Permissions.RoleCreate)]
+    [RequirePermission(IdentityPermissions.RoleCreate)]
     [ProducesResponseType(typeof(ApiResult<RoleDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> CreateRoleAsync([FromBody] CreateRoleRequest request, CancellationToken cancellationToken)
     {
@@ -67,7 +66,7 @@ public class AdminRolesController : BaseApiController
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>更新后的角色信息</returns>
     [HttpPut("{id:long}")]
-    [RequirePermission(Permissions.RoleEdit)]
+    [RequirePermission(IdentityPermissions.RoleEdit)]
     [ProducesResponseType(typeof(ApiResult<RoleDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> UpdateRoleAsync(long id, [FromBody] UpdateRoleRequest request, CancellationToken cancellationToken)
     {
@@ -82,7 +81,7 @@ public class AdminRolesController : BaseApiController
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>操作结果</returns>
     [HttpDelete("{id:long}")]
-    [RequirePermission(Permissions.RoleDelete)]
+    [RequirePermission(IdentityPermissions.RoleDelete)]
     [ProducesResponseType(typeof(ApiResult<string>), StatusCodes.Status200OK)]
     public async Task<IActionResult> DeleteRoleAsync(long id, CancellationToken cancellationToken)
     {

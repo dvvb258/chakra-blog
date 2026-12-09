@@ -21,9 +21,9 @@ WORKDIR /src
 COPY ["Directory.Build.props", "."]
 COPY ["Directory.Packages.props", "."]
 COPY ["src/ApiHost/ApiHost.csproj", "src/ApiHost/"]
-COPY ["src/Modules/Content/Content.csproj", "src/Modules/Content/"]
 COPY ["src/Modules/Identity/Identity.csproj", "src/Modules/Identity/"]
 COPY ["src/Modules/Logging/Logging.csproj", "src/Modules/Logging/"]
+COPY ["src/Modules/Platform/Platform.csproj", "src/Modules/Platform/"]
 COPY ["src/SharedKernel/SharedKernel.csproj", "src/SharedKernel/"]
 # BuildKit 缓存挂载：NuGet 包在多次构建间复用，不重复下载
 RUN --mount=type=cache,target=/root/.nuget/packages \
@@ -51,4 +51,4 @@ RUN mkdir -p /app/uploads \
     && chmod -R 750 /app/uploads
 
 USER $APP_UID
-ENTRYPOINT ["dotnet", "ApiHost.dll"]
+ENTRYPOINT ["dotnet", "ChakraCore.ApiHost.dll"]

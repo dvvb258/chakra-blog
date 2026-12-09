@@ -1,6 +1,5 @@
 using SharedKernel.Application.Attributes;
 using SharedKernel.Application.CQRS;
-using SharedKernel.Constants;
 
 namespace Identity.Application.Users.Commands;
 
@@ -9,5 +8,5 @@ namespace Identity.Application.Users.Commands;
 /// </summary>
 /// <param name="UserId">用户ID</param>
 /// <param name="Role">目标角色（Admin 或 Editor）</param>
-[AuditLog(AuditModules.User, "修改用户角色")]
+[AuditLog(IdentityAuditModules.User, "修改用户角色")]
 public sealed record UpdateUserRoleCommand(long UserId, string Role) : ICommand;

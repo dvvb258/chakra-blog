@@ -4,6 +4,7 @@
 		<TargetFramework>net10.0</TargetFramework>
 		<Nullable>enable</Nullable>
 		<ImplicitUsings>enable</ImplicitUsings>
+		<AssemblyName>ChakraCore.ApiHost</AssemblyName>
 		<UserSecretsId>749817ca-bc1c-47b1-89f2-8c164935f539</UserSecretsId>
 		<DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
 		<DockerfileContext>..\..</DockerfileContext>
@@ -18,9 +19,9 @@
 	</ItemGroup>
 
 	<ItemGroup>
-	  <ProjectReference Include="..\Modules\Content\Content.csproj" />
 	  <ProjectReference Include="..\Modules\Identity\Identity.csproj" />
 	  <ProjectReference Include="..\Modules\Logging\Logging.csproj" />
+	  <ProjectReference Include="..\Modules\Platform\Platform.csproj" />
 	</ItemGroup>
 
 	<ItemGroup>

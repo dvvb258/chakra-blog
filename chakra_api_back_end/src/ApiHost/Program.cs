@@ -1,30 +1,28 @@
+using System.Security.Claims;
+using System.Text;
+using System.Text.Json;
+using System.Threading.RateLimiting;
 using ApiHost.Authorization;
 using ApiHost.Infrastructure;
 using ApiHost.JsonConverters;
 using ApiHost.Middleware;
-using Content.Controllers;
-using Content.Infrastructure;
 using Dapper;
 using Identity.Application.Common.Interfaces;
-using Identity.Controllers;
 using Identity.Infrastructure;
-using Logging.Controllers;
 using Logging.Infrastructure;
 using Logging.Infrastructure.Services;
 using MediatR;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.IdentityModel.Tokens;
+using Platform.Infrastructure;
 using Serilog;
 using SharedKernel.Api;
 using SharedKernel.Application;
 using SharedKernel.Application.Behaviors;
 using SharedKernel.Common;
 using SharedKernel.Domain;
-using System.Security.Claims;
-using System.Text;
-using System.Text.Json;
-using System.Threading.RateLimiting;
+using SharedKernel.Modularity;
 
 namespace ApiHost;
 
@@ -41,6 +39,14 @@ public class Program
     {
         var builder = WebApplication.CreateBuilder(args);
 
+        // 集中声明平台核心与可扩展业务模块
+        IChakraModule[] modules =
+        [
+            new IdentityModule(),
+            new PlatformModule(),
+            new LoggingModule(),
+        ];
+
         // 配置 Serilog 结构化日志，并通过 SerilogAuditSink 将 Warning / Error 级日志推入异步内存通道
         builder.Host.UseSerilog((context, services, configuration) =>
         {
@@ -52,18 +58,20 @@ public class Program
                 .WriteTo.Sink(new SerilogAuditSink(services.GetRequiredService<IAuditLogQueue>()));
         });
 
-        // 添加控制器（JSON 序列化 + 模块 ApplicationPart）
-        builder.Services.AddControllers()
+        // 添加控制器（JSON 序列化 + 各模块 ApplicationPart 自动挂载）
+        var mvcBuilder = builder.Services.AddControllers()
             .AddJsonOptions(options =>
             {
                 options.JsonSerializerOptions.Converters.Add(new BeijingDateTimeConverter());
                 options.JsonSerializerOptions.Converters.Add(new BeijingNullableDateTimeConverter());
                 options.JsonSerializerOptions.Converters.Add(new LongToStringJsonConverter());
                 options.JsonSerializerOptions.Converters.Add(new NullableLongToStringJsonConverter());
-            })
-            .AddApplicationPart(typeof(ArticlesController).Assembly)
-            .AddApplicationPart(typeof(AuthController).Assembly)
-            .AddApplicationPart(typeof(AdminLogsController).Assembly);
+            });
+
+        foreach (var module in modules)
+        {
+            mvcBuilder.AddApplicationPart(module.ControllerAssembly);
+        }
 
         // 全局路由小写标准化
         builder.Services.Configure<RouteOptions>(options =>
@@ -77,9 +85,9 @@ public class Program
         {
             c.SwaggerDoc("v1", new Microsoft.OpenApi.OpenApiInfo
             {
-                Title = "Chakra Blog WebAPI",
+                Title = "ChakraCore WebAPI",
                 Version = "v1.0.0",
-                Description = "Chakra 现代化昼夜双生全栈个人技术博客系统后端服务 (.NET 10)"
+                Description = "ChakraCore 可扩展模块化管理系统后端底座 (.NET 10)"
             });
             c.AddSecurityDefinition("Bearer", new Microsoft.OpenApi.OpenApiSecurityScheme
             {
@@ -111,13 +119,11 @@ public class Program
         builder.Services.AddHttpContextAccessor();
         builder.Services.AddScoped<ICurrentUser, CurrentUser>();
 
-        // 统一注册 MediatR 与 FluentValidation 全局验证管道（仅注册一次，扫描全部业务模块）
+        // 统一注册 MediatR 与全局管道（自动扫描所有已加载模块）
+        var applicationAssemblies = modules.Select(m => m.ApplicationAssembly).Distinct().ToArray();
         builder.Services.AddMediatR(cfg =>
         {
-            cfg.RegisterServicesFromAssemblies(
-                typeof(Content.Application.DependencyInjection).Assembly,
-                typeof(Identity.Application.DependencyInjection).Assembly,
-                typeof(Logging.Application.Logs.Queries.GetAuditLogsQuery).Assembly);
+            cfg.RegisterServicesFromAssemblies(applicationAssemblies);
             cfg.AddBehavior(typeof(IPipelineBehavior<,>), typeof(ValidationBehavior<,>));
             cfg.AddBehavior(typeof(IPipelineBehavior<,>), typeof(AuditLogBehavior<,>));
         });
@@ -130,8 +136,8 @@ public class Program
             Log.Warning("⚠️ 安全提示：当前正使用默认或示例 JWT 密钥。生产环境部署请务必在环境变量中配置强随机密钥！");
         }
 
-        var jwtIssuer = builder.Configuration["JwtSettings:Issuer"] ?? "chakra_api";
-        var jwtAudience = builder.Configuration["JwtSettings:Audience"] ?? "chakra_client";
+        var jwtIssuer = builder.Configuration["JwtSettings:Issuer"] ?? "chakracore_api";
+        var jwtAudience = builder.Configuration["JwtSettings:Audience"] ?? "chakracore_client";
 
         builder.Services.AddAuthentication(options =>
         {
@@ -178,7 +184,6 @@ public class Program
                 },
                 OnChallenge = async context =>
                 {
-                    // 阻止默认空响应，统一输出 ApiResult 规范契约
                     context.HandleResponse();
 
                     var logger = context.HttpContext.RequestServices
@@ -216,14 +221,11 @@ public class Program
             };
         });
 
-        // 添加 Content 模块服务（Application + Infrastructure + Hangfire + AI）
-        builder.Services.AddContentModule(builder.Configuration);
-
-        // 添加 Identity 模块服务（Application + Infrastructure + DbContext + Hasher）
-        builder.Services.AddIdentityModule(builder.Configuration);
-
-        // 添加 Logging 独立模块服务（DbContext + 异步通道队列 + 后台批量落盘 Worker）
-        builder.Services.AddLoggingModule(builder.Configuration);
+        // 自动装配所有模块服务
+        foreach (var module in modules)
+        {
+            module.ConfigureServices(builder.Services, builder.Configuration);
+        }
 
         // 注册基于权限代码的动态策略授权组件（RBAC 闭环）
         builder.Services.AddSingleton<IAuthorizationPolicyProvider, PermissionPolicyProvider>();
@@ -234,7 +236,6 @@ public class Program
             var allowedOriginsConfig = builder.Configuration.GetSection("Cors:AllowedOrigins").Get<string[]>() ?? [];
             var originsSet = new HashSet<string>(allowedOriginsConfig, StringComparer.OrdinalIgnoreCase);
 
-            // 支持逗号分隔的环境变量配置（如 CORS_ALLOWED_ORIGINS=https://a.com,https://b.com）
             var rawOriginsEnv = builder.Configuration["Cors:AllowedOriginsStr"] ?? builder.Configuration["CORS_ALLOWED_ORIGINS"];
             if (!string.IsNullOrWhiteSpace(rawOriginsEnv))
             {
@@ -244,19 +245,9 @@ public class Program
                 }
             }
 
-            // 自动将配置的展示端主域名加入跨域白名单
-            var siteUrl = builder.Configuration["NEXT_PUBLIC_SITE_URL"] ?? builder.Configuration["SiteUrl"];
-            if (!string.IsNullOrWhiteSpace(siteUrl) && Uri.TryCreate(siteUrl, UriKind.Absolute, out var siteUri))
-            {
-                originsSet.Add(siteUri.GetLeftPart(UriPartial.Authority));
-            }
-
             if (originsSet.Count == 0)
             {
-                // 开源友好默认白名单：容纳展示端 (3000) 与管理端 (3101) 的本地开发环境
-                originsSet.Add("http://localhost:3000");
                 originsSet.Add("http://localhost:3101");
-                originsSet.Add("http://127.0.0.1:3000");
                 originsSet.Add("http://127.0.0.1:3101");
             }
 
@@ -270,12 +261,11 @@ public class Program
             });
         });
 
-        // 统一接口速率限制中间件（防暴力破解与统计刷量）
+        // 统一接口速率限制中间件（防暴力破解）
         builder.Services.AddRateLimiter(options =>
         {
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
 
-            // 登录防爆破策略：每个 IP 每分钟最多 10 次
             options.AddPolicy("auth-login", httpContext =>
                 RateLimitPartition.GetFixedWindowLimiter(
                     httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
@@ -286,7 +276,6 @@ public class Program
                         QueueLimit = 0,
                     }));
 
-            // 令牌刷新与 OAuth 引导策略：每个 IP 每分钟最多 30 次
             options.AddPolicy("auth-token", httpContext =>
                 RateLimitPartition.GetFixedWindowLimiter(
                     httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
@@ -296,31 +285,8 @@ public class Program
                         Window = TimeSpan.FromMinutes(1),
                         QueueLimit = 0,
                     }));
-
-            // 统计防刷量策略：每个 IP 每分钟最多 60 次
-            options.AddPolicy("stats-visit", httpContext =>
-                RateLimitPartition.GetSlidingWindowLimiter(
-                    httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                    _ => new SlidingWindowRateLimiterOptions
-                    {
-                        PermitLimit = 60,
-                        Window = TimeSpan.FromMinutes(1),
-                        SegmentsPerWindow = 6,
-                        QueueLimit = 0,
-                    }));
-
-            // 文章阅读与点赞变更限流：每个 IP 每分钟最多 20 次
-            options.AddPolicy("stats-mutation", httpContext =>
-                RateLimitPartition.GetSlidingWindowLimiter(
-                    httpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown",
-                    _ => new SlidingWindowRateLimiterOptions
-                    {
-                        PermitLimit = 20,
-                        Window = TimeSpan.FromMinutes(1),
-                        SegmentsPerWindow = 4,
-                        QueueLimit = 0,
-                    }));
         });
+
         builder.Services.Configure<ForwardedHeadersOptions>(options =>
             ForwardedHeadersSetup.Configure(options, builder.Configuration));
 
@@ -331,7 +297,7 @@ public class Program
         {
             var logger = scope.ServiceProvider.GetRequiredService<ILogger<Program>>();
             var connectionString = app.Configuration.GetConnectionString("DefaultConnection") ?? string.Empty;
-            await ApiHost.Infrastructure.DatabaseMigrator.MigrateAsync(connectionString, logger);
+            await DatabaseMigrator.MigrateAsync(connectionString, logger);
         }
 
         app.UseForwardedHeaders();
@@ -350,7 +316,10 @@ public class Program
         }
 
         var requestPath = builder.Configuration["Storage:Local:RequestPath"] ?? "/uploads";
-        if (!requestPath.StartsWith('/')) requestPath = "/" + requestPath;
+        if (!requestPath.StartsWith('/'))
+        {
+            requestPath = "/" + requestPath;
+        }
 
         app.UseStaticFiles(new StaticFileOptions
         {
@@ -362,16 +331,12 @@ public class Program
             },
         });
 
-        // 全链路请求追踪与 API 慢请求监控中间件（注入 TraceId 并监测全站请求耗时）
+        // 全链路请求追踪与 API 慢请求监控中间件
         app.UseMiddleware<TraceContextMiddleware>();
 
-        // 全局异常处理（紧随 TraceId 之后，确保捕获异常时可关联 TraceId 并输出统一契约）
+        // 全局异常处理
         app.UseGlobalExceptionHandler();
 
-        // 启用 Content 模块中间件（Hangfire 控制面板 + 定时任务）
-        app.UseContentModule();
-
-        // 配置 HTTP 请求管线（开发环境或显式开启 Swagger:Enabled 时启用）
         var swaggerEnabled = app.Environment.IsDevelopment() ||
             app.Configuration.GetValue<bool>("Swagger:Enabled", false);
         if (swaggerEnabled)
@@ -379,35 +344,31 @@ public class Program
             app.UseSwagger();
             app.UseSwaggerUI(c =>
             {
-                c.SwaggerEndpoint("/swagger/v1/swagger.json", "Chakra WebAPI v1.0.0");
-                c.DocumentTitle = "Chakra Blog WebAPI Documentation";
+                c.SwaggerEndpoint("/swagger/v1/swagger.json", "ChakraCore WebAPI v1.0.0");
+                c.DocumentTitle = "ChakraCore WebAPI Documentation";
             });
         }
 
         app.UseAuthentication();
-
         app.UseAuthorization();
-
         app.MapControllers();
 
-        // 轻量健康检查探针（供 Docker / K8s / 反代探针使用）
         app.MapGet("/health", () => Results.Ok(new
         {
             status = "Healthy",
-            service = "Chakra.WebAPI",
+            service = "ChakraCore.WebAPI",
             timestamp = DateTime.UtcNow,
         })).AllowAnonymous();
 
-        // 打印 Chakra 极客启动横幅
         Console.ForegroundColor = ConsoleColor.Cyan;
         Console.WriteLine(@"
-   ______   __               __                  ____  __            
-  / ____/  / /_  ____ _     / /__  _________ _  / __ )/ /___  ____ _ 
- / /      / __ \/ __ `/    / //_/ / ___/ __ `/ / __  / / __ \/ __ `/ 
-/ /___   / / / / /_/ /    / ,<   / /  / /_/ / / /_/ / / /_/ / /_/ /  
-\____/  /_/ /_/\__,_/____/_/|_| /_/   \__,_/ /_____/_/\____/\__, /   
-                   /_____/                                 /____/    
- :: Chakra Blog WebAPI ::                     (v1.0.0 - .NET 10)
+   ______   __               __                  ______
+  / ____/  / /_  ____ _     / /__  _________ _  / ____/___  ________
+ / /      / __ \/ __ `/    / //_/ / ___/ __ `/ / /   / __ \/ ___/ _ \
+/ /___   / / / / /_/ /    / ,<   / /  / /_/ / / /___/ /_/ / /  /  __/
+\____/  /_/ /_/\__,_/____/_/|_| /_/   \__,_/  \____/\____/_/   \___/
+                   /_____/
+ :: ChakraCore WebAPI ::                      (v1.0.0 - .NET 10)
 ");
         Console.ResetColor();
 

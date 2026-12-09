@@ -5,6 +5,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using SharedKernel.Application;
+using SharedKernel.Modularity;
 
 namespace Logging.Infrastructure;
 
@@ -41,6 +42,7 @@ public static class DependencyInjection
         services.AddSingleton<ILoggingDbConnectionFactory>(new LoggingDbConnectionFactory(connectionString));
 
         // 注册内存通道队列（单例）与后台批量落盘服务
+        services.AddSingleton<IPermissionDefinitionProvider, LoggingPermissionDefinitionProvider>();
         services.AddSingleton<IAuditLogQueue, AuditLogQueue>();
         services.AddHostedService<AuditLogProcessor>();
 

@@ -1,7 +1,6 @@
 using Identity.Application.Users.DTOs;
 using SharedKernel.Application.Attributes;
 using SharedKernel.Application.CQRS;
-using SharedKernel.Constants;
 
 namespace Identity.Application.Users.Commands;
 
@@ -10,5 +9,5 @@ namespace Identity.Application.Users.Commands;
 /// </summary>
 /// <param name="Id">角色ID</param>
 /// <param name="Request">更新参数</param>
-[AuditLog(AuditModules.Role, "更新角色权限")]
+[AuditLog(IdentityAuditModules.Role, "更新角色权限")]
 public sealed record UpdateRoleCommand(long Id, UpdateRoleRequest Request) : ICommand<RoleDto>;

@@ -1,9 +1,9 @@
-using Content.Application.Media;
-using Content.Controllers;
 using FluentAssertions;
+using Platform;
+using Platform.Application.Media;
+using Platform.Controllers;
 using SharedKernel.Application.Attributes;
 using SharedKernel.Application.Exceptions;
-using SharedKernel.Constants;
 using Xunit;
 
 namespace Chakra.Tests.Unit;
@@ -41,9 +41,8 @@ public class AdminMediaSecurityTests
 
         attrs.Should().NotBeEmpty();
         var permissions = attrs.SelectMany(a => a.Permissions).ToArray();
-        permissions.Should().Contain(Permissions.ArticleCreate);
-        permissions.Should().Contain(Permissions.ArticleEdit);
-        permissions.Should().Contain(Permissions.SettingsManage);
+        permissions.Should().Contain(PlatformPermissions.MediaUpload);
+        permissions.Should().Contain(PlatformPermissions.SettingsManage);
     }
 
     [Fact]

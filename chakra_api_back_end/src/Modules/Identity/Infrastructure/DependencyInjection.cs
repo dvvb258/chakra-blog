@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
+using SharedKernel.Modularity;
 
 namespace Identity.Infrastructure;
 
@@ -24,14 +25,15 @@ public static class DependencyInjection
     /// <returns>服务集合</returns>
     public static IServiceCollection AddIdentityModule(this IServiceCollection services, IConfiguration configuration)
     {
-        // 1. Application 层（MediatR + FluentValidation）
+        // 1. Application 层（MediatR + FluentValidation）与模块权限定义
         services.AddIdentityApplication();
+        services.AddSingleton<IPermissionDefinitionProvider, IdentityPermissionDefinitionProvider>();
 
         // 2. 绑定 JWT 与 GitHub 配置选项
         services.Configure<JwtSettings>(configuration.GetSection(JwtSettings.SectionName));
         services.Configure<GitHubSettings>(configuration.GetSection(GitHubSettings.SectionName));
 
-        // 3. 注册数据库上下文（独立于 Content 模块，支持单库部署自动回退）
+        // 3. 注册数据库上下文（支持独立连接串或单库回退）
         var userConn = configuration.GetConnectionString("UserConnection");
         var connectionString = !string.IsNullOrWhiteSpace(userConn)
             ? userConn

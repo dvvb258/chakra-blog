@@ -1,11 +1,11 @@
-using Content.Application.Common;
-using Content.Infrastructure.Services;
 using FluentAssertions;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
+using Platform.Application.Common;
+using Platform.Infrastructure.Services;
 using Xunit;
 
 namespace Chakra.Tests.Unit;

@@ -8,9 +8,6 @@ public sealed class PostgresTestDatabase : IAsyncLifetime
 {
     private const string ResetSql = """
         TRUNCATE TABLE
-            articles,
-            categories,
-            series,
             users,
             refresh_tokens,
             audit_logs,
@@ -18,8 +15,7 @@ public sealed class PostgresTestDatabase : IAsyncLifetime
             role_menus,
             roles,
             menus,
-            site_settings,
-            system_stats
+            system_settings
         RESTART IDENTITY CASCADE;
         """;
 

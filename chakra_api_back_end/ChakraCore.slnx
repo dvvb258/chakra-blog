@@ -1,0 +1,17 @@
+<Solution>
+  <Folder Name="/ApiHost/">
+    <Project Path="src/ApiHost/ApiHost.csproj" />
+  </Folder>
+  <Folder Name="/Modules/">
+    <Project Path="src/Modules/Identity/Identity.csproj" />
+    <Project Path="src/Modules/Logging/Logging.csproj" />
+    <Project Path="src/Modules/Platform/Platform.csproj" />
+  </Folder>
+  <Folder Name="/SharedKernel/">
+    <Project Path="src/SharedKernel/SharedKernel.csproj" />
+  </Folder>
+  <Folder Name="/Tests/">
+    <Project Path="tests/Chakra.Tests.Integration/Chakra.Tests.Integration.csproj" />
+    <Project Path="tests/Chakra.Tests.Unit/Chakra.Tests.Unit.csproj" />
+  </Folder>
+</Solution>

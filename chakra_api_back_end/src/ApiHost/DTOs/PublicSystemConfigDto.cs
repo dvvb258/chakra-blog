@@ -11,7 +11,7 @@ public sealed record PublicSystemConfigDto
     public SystemFeaturesDto Features { get; init; } = new();
 
     /// <summary>
-    /// 站点基本信息
+    /// 系统基本信息
     /// </summary>
-    public SystemInfoDto Site { get; init; } = new();
+    public SystemInfoDto System { get; init; } = new();
 }

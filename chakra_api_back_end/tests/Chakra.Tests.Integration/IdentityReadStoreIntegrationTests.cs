@@ -24,9 +24,9 @@ public sealed class IdentityReadStoreIntegrationTests : PostgresIntegrationTestB
         var factory = new IdentityDbConnectionFactory(ConnectionString);
         var store = new DapperIdentityReadStore(factory);
 
-        (await store.HasPermissionAsync("editor", "article:manage")).Should().BeTrue();
-        (await store.HasPermissionAsync("editor", "content:article:create")).Should().BeTrue();
-        (await store.HasPermissionAsync("editor", "content:article:delete")).Should().BeFalse();
+        (await store.HasPermissionAsync("editor", "user:manage")).Should().BeTrue();
+        (await store.HasPermissionAsync("editor", "system:user:view")).Should().BeTrue();
+        (await store.HasPermissionAsync("editor", "system:role:delete")).Should().BeFalse();
 
         var editorMenus = await store.GetMenusByRoleCodeAsync("EDITOR");
         editorMenus.Select(menu => menu.Id).Should().ContainInOrder(200L, 201L);
@@ -59,9 +59,9 @@ public sealed class IdentityReadStoreIntegrationTests : PostgresIntegrationTestB
         result.Username.Should().Be("editor");
         result.Role.Should().Be("Editor");
         result.HasPassword.Should().BeTrue();
-        result.Menus.Should().Contain("/articles");
-        result.Permissions.Should().Contain("article:manage");
-        result.Permissions.Should().Contain("content:article:create");
+        result.Menus.Should().Contain("/users");
+        result.Permissions.Should().Contain("user:manage");
+        result.Permissions.Should().Contain("system:user:view");
     }
 
     [PostgresFact]
@@ -115,8 +115,8 @@ public sealed class IdentityReadStoreIntegrationTests : PostgresIntegrationTestB
         await PostgresTestData.InsertRoleAsync(connection, 2, RoleNames.Editor, isSystem: true);
 
         await PostgresTestData.InsertMenuAsync(connection, 100, "Dashboard", "/", "dashboard:view", (int)MenuType.Menu, 1);
-        await PostgresTestData.InsertMenuAsync(connection, 200, "Articles", "/articles", "article:manage", (int)MenuType.Menu, 2);
-        await PostgresTestData.InsertMenuAsync(connection, 201, "Create article", "", "content:article:create", (int)MenuType.Button, 3);
+        await PostgresTestData.InsertMenuAsync(connection, 200, "Users", "/users", "user:manage", (int)MenuType.Menu, 2);
+        await PostgresTestData.InsertMenuAsync(connection, 201, "View users", "", "system:user:view", (int)MenuType.Button, 3);
         await PostgresTestData.InsertMenuAsync(connection, 202, "Deleted menu", "/deleted", "deleted:view", (int)MenuType.Menu, 4, isDeleted: true);
 
         await PostgresTestData.InsertRoleMenuAsync(connection, 1001, 1, 100);

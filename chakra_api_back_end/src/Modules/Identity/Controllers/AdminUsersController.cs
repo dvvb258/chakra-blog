@@ -8,7 +8,6 @@ using Microsoft.AspNetCore.Mvc;
 using SharedKernel.Api;
 using SharedKernel.Application;
 using SharedKernel.Application.Attributes;
-using SharedKernel.Constants;
 
 namespace Identity.Controllers;
 
@@ -33,7 +32,7 @@ public class AdminUsersController : BaseApiController
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>用户列表</returns>
     [HttpGet]
-    [RequirePermission(Permissions.UserView)]
+    [RequirePermission(IdentityPermissions.UserView)]
     [ProducesResponseType(typeof(ApiResult<PagedResult<UserListItemDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetUsersAsync([FromQuery] GetUsersQuery query, CancellationToken cancellationToken)
     {
@@ -49,7 +48,7 @@ public class AdminUsersController : BaseApiController
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>操作状态</returns>
     [HttpPut("{id:long}/role")]
-    [RequirePermission(Permissions.UserRoleUpdate)]
+    [RequirePermission(IdentityPermissions.UserRoleUpdate)]
     [ProducesResponseType(typeof(ApiResult<string>), StatusCodes.Status200OK)]
     public async Task<IActionResult> UpdateRoleAsync(long id, [FromBody] UpdateUserRoleRequest request, CancellationToken cancellationToken)
     {
@@ -64,7 +63,7 @@ public class AdminUsersController : BaseApiController
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>角色列表</returns>
     [HttpGet("roles")]
-    [RequirePermission(Permissions.UserView)]
+    [RequirePermission(IdentityPermissions.UserView)]
     [ProducesResponseType(typeof(ApiResult<List<RoleDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetRolesAsync(CancellationToken cancellationToken)
     {

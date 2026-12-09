@@ -8,7 +8,6 @@ using SharedKernel.Api;
 using SharedKernel.Application;
 using SharedKernel.Application.Attributes;
 using SharedKernel.Application.Exceptions;
-using SharedKernel.Constants;
 
 namespace Logging.Controllers;
 
@@ -33,7 +32,7 @@ public class AdminLogsController : BaseApiController
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>审计日志列表</returns>
     [HttpGet("audit")]
-    [RequirePermission(Permissions.LogAuditView)]
+    [RequirePermission(LoggingPermissions.LogAuditView)]
     [ProducesResponseType(typeof(ApiResult<PagedResult<AuditLogDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetAuditLogsAsync([FromQuery] GetAuditLogsQuery query, CancellationToken cancellationToken)
     {
@@ -48,7 +47,7 @@ public class AdminLogsController : BaseApiController
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>异常日志列表</returns>
     [HttpGet("exceptions")]
-    [RequirePermission(Permissions.LogExceptionView)]
+    [RequirePermission(LoggingPermissions.LogExceptionView)]
     [ProducesResponseType(typeof(ApiResult<PagedResult<ExceptionLogDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetExceptionLogsAsync([FromQuery] GetExceptionLogsQuery query, CancellationToken cancellationToken)
     {
@@ -63,7 +62,7 @@ public class AdminLogsController : BaseApiController
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>异常详情</returns>
     [HttpGet("exceptions/{id:long}")]
-    [RequirePermission(Permissions.LogExceptionView)]
+    [RequirePermission(LoggingPermissions.LogExceptionView)]
     [ProducesResponseType(typeof(ApiResult<ExceptionLogDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetExceptionDetailAsync(long id, CancellationToken cancellationToken)
     {

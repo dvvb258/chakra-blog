@@ -9,6 +9,7 @@ using SharedKernel.Api;
 using SharedKernel.Application;
 using SharedKernel.Application.Attributes;
 using SharedKernel.Constants;
+using SharedKernel.Modularity;
 
 namespace Identity.Controllers;
 
@@ -20,14 +21,19 @@ namespace Identity.Controllers;
 public class AdminMenusController : BaseApiController
 {
     private readonly IMediator _mediator;
+    private readonly IEnumerable<IPermissionDefinitionProvider> _permissionProviders;
 
     /// <summary>
     /// Initializes a new instance of the <see cref="AdminMenusController"/> class.
     /// </summary>
     /// <param name="mediator">MediatR 调度器</param>
-    public AdminMenusController(IMediator mediator)
+    /// <param name="permissionProviders">各模块注册的权限定义提供器集合</param>
+    public AdminMenusController(
+        IMediator mediator,
+        IEnumerable<IPermissionDefinitionProvider> permissionProviders)
     {
         _mediator = mediator;
+        _permissionProviders = permissionProviders;
     }
 
     /// <summary>
@@ -36,7 +42,7 @@ public class AdminMenusController : BaseApiController
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>全量菜单列表</returns>
     [HttpGet]
-    [RequirePermission(Permissions.MenuView)]
+    [RequirePermission(IdentityPermissions.MenuView)]
     [ProducesResponseType(typeof(ApiResult<List<MenuDto>>), StatusCodes.Status200OK)]
     public async Task<IActionResult> GetMenusAsync(CancellationToken cancellationToken)
     {
@@ -45,15 +51,20 @@ public class AdminMenusController : BaseApiController
     }
 
     /// <summary>
-    /// 获取后端权威注册的全量系统权限元数据字典（按模块分组，供前端权限配置与下拉联想使用）
+    /// 获取后端各模块权威注册的全量系统权限元数据字典（按模块分组，供前端权限配置与下拉联想使用）
     /// </summary>
     /// <returns>系统标准权限元数据集合</returns>
     [HttpGet("permissions-metadata")]
-    [RequirePermission(Permissions.MenuView)]
+    [RequirePermission(IdentityPermissions.MenuView)]
     [ProducesResponseType(typeof(ApiResult<IReadOnlyList<PermissionMetadata>>), StatusCodes.Status200OK)]
     public IActionResult GetPermissionsMetadata()
     {
-        return Success(Permissions.All);
+        var permissions = _permissionProviders
+            .SelectMany(provider => provider.GetPermissions())
+            .DistinctBy(item => item.Code, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+
+        return Success<IReadOnlyList<PermissionMetadata>>(permissions);
     }
 
     /// <summary>
@@ -63,7 +74,7 @@ public class AdminMenusController : BaseApiController
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>创建后的菜单信息</returns>
     [HttpPost]
-    [RequirePermission(Permissions.MenuEdit)]
+    [RequirePermission(IdentityPermissions.MenuEdit)]
     [ProducesResponseType(typeof(ApiResult<MenuDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> CreateMenuAsync([FromBody] CreateMenuRequest request, CancellationToken cancellationToken)
     {
@@ -79,7 +90,7 @@ public class AdminMenusController : BaseApiController
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>更新后的菜单信息</returns>
     [HttpPut("{id:long}")]
-    [RequirePermission(Permissions.MenuEdit)]
+    [RequirePermission(IdentityPermissions.MenuEdit)]
     [ProducesResponseType(typeof(ApiResult<MenuDto>), StatusCodes.Status200OK)]
     public async Task<IActionResult> UpdateMenuAsync([FromRoute] long id, [FromBody] UpdateMenuRequest request, CancellationToken cancellationToken)
     {
@@ -94,7 +105,7 @@ public class AdminMenusController : BaseApiController
     /// <param name="cancellationToken">取消令牌</param>
     /// <returns>操作结果</returns>
     [HttpDelete("{id:long}")]
-    [RequirePermission(Permissions.MenuEdit)]
+    [RequirePermission(IdentityPermissions.MenuEdit)]
     [ProducesResponseType(typeof(ApiResult<string>), StatusCodes.Status200OK)]
     public async Task<IActionResult> DeleteMenuAsync([FromRoute] long id, CancellationToken cancellationToken)
     {

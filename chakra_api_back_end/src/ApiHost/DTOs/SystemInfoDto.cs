@@ -1,14 +1,14 @@
 namespace ApiHost.DTOs;
 
 /// <summary>
-/// 站点基本元数据
+/// 系统基本元数据
 /// </summary>
 public sealed record SystemInfoDto
 {
     /// <summary>
-    /// 博客站点名称
+    /// 系统名称
     /// </summary>
-    public string SiteName { get; init; } = "Chakra Blog System";
+    public string SystemName { get; init; } = "ChakraCore";
 
     /// <summary>
     /// 当前后端系统架构版本号
