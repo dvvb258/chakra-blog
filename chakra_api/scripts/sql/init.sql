@@ -1,6 +1,0 @@
--- ============================================================================
--- ChakraCore PostgreSQL Schema Baseline
--- ============================================================================
--- Tables have been reset to zero prior to modular schema & ORM redesign.
--- Module schemas (platform, identity, logging, and extensions) will be managed
--- via per-module embedded SQL migrations per docs/architecture.md.

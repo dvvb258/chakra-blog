@@ -13,7 +13,6 @@ WORKDIR /src
 COPY ["Directory.Build.props", "."]
 COPY ["Directory.Packages.props", "."]
 COPY ["src/ApiHost/ApiHost.csproj", "src/ApiHost/"]
-COPY ["src/Modules/Platform/Platform.csproj", "src/Modules/Platform/"]
 COPY ["src/SharedKernel/SharedKernel.csproj", "src/SharedKernel/"]
 RUN --mount=type=cache,target=/root/.nuget/packages \
     dotnet restore "./src/ApiHost/ApiHost.csproj"
@@ -30,11 +29,4 @@ RUN --mount=type=cache,target=/root/.nuget/packages \
 FROM base AS final
 WORKDIR /app
 COPY --from=publish /app/publish .
-
-USER root
-RUN mkdir -p /app/uploads \
-    && chown -R $APP_UID:$APP_UID /app \
-    && chmod -R 750 /app/uploads
-
-USER $APP_UID
 ENTRYPOINT ["dotnet", "ChakraCore.ApiHost.dll"]

@@ -2,7 +2,6 @@ using ApiHost.Extensions;
 using ApiHost.Infrastructure;
 using ApiHost.JsonConverters;
 using MediatR;
-using Platform.Infrastructure;
 using Serilog;
 using SharedKernel.Api;
 using SharedKernel.Application;
@@ -27,12 +26,9 @@ public class Program
 
         // =========================================================================
         // 1. Module Registry (Modular Monolith Composition)
-        // Each module registers its own controllers, MediatR handlers, validators, and services.
+        // Plug independent feature/core modules here as the system grows.
         // =========================================================================
-        IChakraModule[] modules =
-        [
-            new PlatformModule(),
-        ];
+        IChakraModule[] modules = [];
 
         // =========================================================================
         // 2. Logging & Observability
@@ -100,9 +96,14 @@ public class Program
 
         // =========================================================================
         // 6. CQRS Dispatching & Module Service Registration
-        // Registers MediatR handlers across all loaded modules plus shared validation pipeline.
+        // Registers MediatR handlers across host/loaded modules plus shared validation pipeline.
         // =========================================================================
-        var applicationAssemblies = modules.Select(m => m.ApplicationAssembly).Distinct().ToArray();
+        var applicationAssemblies = modules
+            .Select(m => m.ApplicationAssembly)
+            .Append(typeof(Program).Assembly)
+            .Distinct()
+            .ToArray();
+
         builder.Services.AddMediatR(cfg =>
         {
             cfg.RegisterServicesFromAssemblies(applicationAssemblies);
@@ -124,15 +125,11 @@ public class Program
         //    so downstream CORS, rate limiting, and logging see accurate client metadata.
         app.UseForwardedHeaders();
 
-        // 2) Apply CORS policy before static files and endpoint routing so preflight OPTIONS
-        //    requests and error responses include proper Access-Control-* headers.
+        // 2) Apply CORS policy before endpoint routing so preflight OPTIONS requests
+        //    and error responses include proper Access-Control-* headers.
         app.UseCors();
 
-        // 3) Serve local uploaded static files (only active when Storage:Provider == "Local")
-        //    before authentication/controller routing to avoid unnecessary controller overhead.
-        app.UsePlatformStorage();
-
-        // 4) Expose Swagger UI in development or when explicitly enabled via Swagger:Enabled.
+        // 3) Expose Swagger UI in development or when explicitly enabled via Swagger:Enabled.
         var swaggerEnabled = app.Environment.IsDevelopment() ||
             app.Configuration.GetValue<bool>("Swagger:Enabled", false);
         if (swaggerEnabled)
@@ -145,7 +142,7 @@ public class Program
             });
         }
 
-        // 5) Map module attribute-routed controllers and lightweight liveness health check.
+        // 4) Map module attribute-routed controllers and lightweight liveness health check.
         app.MapControllers();
         app.MapGet("/health", () => Results.Ok(new
         {

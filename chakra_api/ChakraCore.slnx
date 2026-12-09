@@ -2,9 +2,6 @@
   <Folder Name="/ApiHost/">
     <Project Path="src/ApiHost/ApiHost.csproj" />
   </Folder>
-  <Folder Name="/Modules/">
-    <Project Path="src/Modules/Platform/Platform.csproj" />
-  </Folder>
   <Folder Name="/SharedKernel/">
     <Project Path="src/SharedKernel/SharedKernel.csproj" />
   </Folder>
