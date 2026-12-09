@@ -3,13 +3,13 @@ using SharedKernel.Constants;
 namespace SharedKernel.Modularity;
 
 /// <summary>
-/// 模块权限定义提供器：各模块实现此接口声明自身暴露的权限元数据，供 RBAC 授权管理聚合展示
+/// Contract for modules to declare permission metadata used by RBAC management.
 /// </summary>
 public interface IPermissionDefinitionProvider
 {
     /// <summary>
-    /// 获取当前模块声明的全部权限元数据集合
+    /// Returns all permissions declared by the current module.
     /// </summary>
-    /// <returns>权限元数据只读集合</returns>
+    /// <returns>Read-only list of permission metadata.</returns>
     IReadOnlyList<PermissionMetadata> GetPermissions();
 }

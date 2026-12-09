@@ -1,53 +1,60 @@
 namespace SharedKernel.Domain;
 
 /// <summary>
-/// 领域实体基类
+/// Base class for domain entities with Snowflake ID, audit timestamps, optimistic concurrency version, and soft delete.
 /// </summary>
 public abstract class Entity
 {
     private readonly List<IDomainEvent> _domainEvents = [];
 
     /// <summary>
-    /// 实体ID
+    /// Entity Snowflake identifier.
     /// </summary>
     public long Id { get; protected set; }
 
     /// <summary>
-    /// 创建时间（UTC）
+    /// Creation timestamp (UTC).
     /// </summary>
     public DateTime CreatedAt { get; protected set; } = DateTime.UtcNow;
 
     /// <summary>
-    /// 最后更新时间（UTC）
+    /// Last modification timestamp (UTC).
     /// </summary>
     public DateTime? UpdatedAt { get; protected set; }
 
     /// <summary>
-    /// 版本号（用于乐观锁）
+    /// Optimistic concurrency revision version.
     /// </summary>
     public int Version { get; protected set; }
 
     /// <summary>
-    /// 是否已软删除
+    /// Indicates whether the entity is soft-deleted.
     /// </summary>
     public bool IsDeleted { get; protected set; }
 
     /// <summary>
-    /// 软删除时间（UTC）
+    /// Soft-deletion timestamp (UTC).
     /// </summary>
     public DateTime? DeletedAt { get; protected set; }
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="Entity"/> class.
+    /// </summary>
     protected Entity()
     {
     }
 
+    /// <summary>
+    /// Initializes a new instance of the <see cref="Entity"/> class with a known identifier.
+    /// </summary>
+    /// <param name="id">Entity identifier.</param>
     protected Entity(long id)
     {
         Id = id;
     }
 
     /// <summary>
-    /// 标记为删除（软删除）
+    /// Marks the entity as soft-deleted.
     /// </summary>
     public virtual void MarkAsDeleted()
     {
@@ -56,7 +63,7 @@ public abstract class Entity
     }
 
     /// <summary>
-    /// 恢复删除
+    /// Restores a soft-deleted entity.
     /// </summary>
     public virtual void Restore()
     {
@@ -65,7 +72,7 @@ public abstract class Entity
     }
 
     /// <summary>
-    /// 更新修改时间
+    /// Updates <see cref="UpdatedAt"/> to the current UTC time.
     /// </summary>
     public void SetUpdatedAt()
     {
@@ -73,7 +80,7 @@ public abstract class Entity
     }
 
     /// <summary>
-    /// 递增实体修订版本号（用于乐观并发控制）
+    /// Increments the optimistic concurrency <see cref="Version"/>.
     /// </summary>
     public void IncrementVersion()
     {
@@ -81,26 +88,26 @@ public abstract class Entity
     }
 
     /// <summary>
-    /// 获取当前尚未分发的领域事件
+    /// Returns pending domain events raised by this entity.
     /// </summary>
-    /// <returns>领域事件只读集合</returns>
+    /// <returns>Read-only collection of domain events.</returns>
     public IReadOnlyCollection<IDomainEvent> GetDomainEvents() => _domainEvents.AsReadOnly();
 
     /// <summary>
-    /// 添加领域事件
-    /// </summary>
-    /// <param name="domainEvent">领域事件</param>
-    protected void AddDomainEvent(IDomainEvent domainEvent)
-    {
-        ArgumentNullException.ThrowIfNull(domainEvent);
-        _domainEvents.Add(domainEvent);
-    }
-
-    /// <summary>
-    /// 清除已完成分发的领域事件
+    /// Clears all pending domain events after dispatch.
     /// </summary>
     public void ClearDomainEvents()
     {
         _domainEvents.Clear();
+    }
+
+    /// <summary>
+    /// Records a domain event to be dispatched when changes are persisted.
+    /// </summary>
+    /// <param name="domainEvent">Domain event instance.</param>
+    protected void AddDomainEvent(IDomainEvent domainEvent)
+    {
+        ArgumentNullException.ThrowIfNull(domainEvent);
+        _domainEvents.Add(domainEvent);
     }
 }

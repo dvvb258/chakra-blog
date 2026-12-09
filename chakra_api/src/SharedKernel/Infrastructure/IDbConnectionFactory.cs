@@ -3,13 +3,13 @@ using System.Data;
 namespace SharedKernel.Infrastructure;
 
 /// <summary>
-/// Dapper数据库连接工厂接口（用于读操作）
+/// Database connection factory contract for Dapper read-side queries.
 /// </summary>
 public interface IDbConnectionFactory
 {
     /// <summary>
-    /// 创建数据库连接
+    /// Creates a new database connection instance.
     /// </summary>
-    /// <returns>数据库连接</returns>
+    /// <returns>An unopened <see cref="IDbConnection"/> instance.</returns>
     IDbConnection CreateConnection();
 }

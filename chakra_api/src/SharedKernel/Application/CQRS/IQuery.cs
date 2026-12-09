@@ -3,9 +3,9 @@ using MediatR;
 namespace SharedKernel.Application.CQRS;
 
 /// <summary>
-/// 查询接口（读操作）
+/// Marker interface for read-only queries.
 /// </summary>
-/// <typeparam name="TResponse">返回类型</typeparam>
+/// <typeparam name="TResponse">Response type.</typeparam>
 public interface IQuery<out TResponse> : IRequest<TResponse>
 {
 }

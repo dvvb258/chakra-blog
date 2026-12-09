@@ -3,7 +3,7 @@ using Yitter.IdGenerator;
 namespace SharedKernel.Domain;
 
 /// <summary>
-/// 雪花ID生成器
+/// Thread-safe 64-bit Snowflake ID generator.
 /// </summary>
 public static class SnowflakeIdGenerator
 {
@@ -11,9 +11,9 @@ public static class SnowflakeIdGenerator
     private static readonly object LockObj = new();
 
     /// <summary>
-    /// 初始化雪花ID生成器
+    /// Initializes the global Snowflake worker configuration once at application startup.
     /// </summary>
-    /// <param name="workerId">工作节点ID</param>
+    /// <param name="workerId">Unique worker identifier for the current node.</param>
     public static void Initialize(ushort workerId = 1)
     {
         if (_isInitialized)
@@ -40,9 +40,9 @@ public static class SnowflakeIdGenerator
     }
 
     /// <summary>
-    /// 生成下一个ID
+    /// Generates the next unique 64-bit Snowflake ID.
     /// </summary>
-    /// <returns>雪花ID</returns>
+    /// <returns>A positive 64-bit identifier.</returns>
     public static long NextId()
     {
         if (!_isInitialized)

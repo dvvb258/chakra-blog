@@ -1,24 +1,24 @@
 namespace Platform.Application.Common;
 
 /// <summary>
-/// 媒体与文件存储服务契约
+/// Pluggable object/file storage service contract.
 /// </summary>
 public interface IStorageService
 {
     /// <summary>
-    /// 上传文件到对象存储或本地磁盘
+    /// Uploads a file stream to the configured storage provider.
     /// </summary>
-    /// <param name="stream">文件二进制流</param>
-    /// <param name="fileName">原始文件名或自定义相对路径</param>
-    /// <param name="contentType">MIME 类型（如 image/webp）</param>
-    /// <param name="cancellationToken">取消令牌</param>
-    /// <returns>公共访问 URL</returns>
+    /// <param name="stream">File binary stream.</param>
+    /// <param name="fileName">Original file name or relative path.</param>
+    /// <param name="contentType">Validated MIME content type.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>Public URL or relative request path of the stored file.</returns>
     Task<string> UploadAsync(Stream stream, string fileName, string contentType, CancellationToken cancellationToken = default);
 
     /// <summary>
-    /// 删除已上传文件
+    /// Deletes a previously uploaded file from storage.
     /// </summary>
-    /// <param name="fileUrl">公共访问 URL</param>
-    /// <param name="cancellationToken">取消令牌</param>
+    /// <param name="fileUrl">Public URL or relative request path.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
     Task DeleteAsync(string fileUrl, CancellationToken cancellationToken = default);
 }

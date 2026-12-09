@@ -5,29 +5,29 @@ using Microsoft.Extensions.DependencyInjection;
 namespace SharedKernel.Modularity;
 
 /// <summary>
-/// 模块自注册契约：每个业务或平台基础模块实现此接口，向宿主统一暴露服务、控制器与 CQRS 程序集
+/// Self-registration contract implemented by every platform and business module.
 /// </summary>
 public interface IChakraModule
 {
     /// <summary>
-    /// 模块唯一标识名称（如 Identity、Platform、Logging）
+    /// Unique module name (e.g., Platform, Identity, Logging).
     /// </summary>
     string Name { get; }
 
     /// <summary>
-    /// 包含控制器（Controller）的程序集
+    /// Assembly containing MVC controllers exposed by this module.
     /// </summary>
     Assembly ControllerAssembly => GetType().Assembly;
 
     /// <summary>
-    /// 包含 MediatR Handler 与 FluentValidation 验证器的程序集
+    /// Assembly containing MediatR handlers and FluentValidation validators.
     /// </summary>
     Assembly ApplicationAssembly => GetType().Assembly;
 
     /// <summary>
-    /// 注册模块内部服务、DbContext、仓储及选项绑定
+    /// Registers module services, data access, and configuration bindings.
     /// </summary>
-    /// <param name="services">服务集合</param>
-    /// <param name="configuration">应用配置</param>
+    /// <param name="services">Service collection.</param>
+    /// <param name="configuration">Application configuration.</param>
     void ConfigureServices(IServiceCollection services, IConfiguration configuration);
 }

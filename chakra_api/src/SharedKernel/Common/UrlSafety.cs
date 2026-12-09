@@ -5,7 +5,7 @@ using System.Net.Sockets;
 namespace SharedKernel.Common;
 
 /// <summary>
-/// URL、媒体路径、邮箱格式及出站网络目标安全校验工具
+/// Validation helpers for URLs, relative paths, email addresses, and outbound SSRF targets.
 /// </summary>
 public static class UrlSafety
 {
@@ -18,10 +18,10 @@ public static class UrlSafety
     ];
 
     /// <summary>
-    /// 校验字符串是否为合法的 http:// 或 https:// 绝对地址
+    /// Validates whether a string is a well-formed absolute http:// or https:// URL.
     /// </summary>
-    /// <param name="value">待校验的链接字符串</param>
-    /// <returns>是否为合法的 http(s):// 绝对 URL</returns>
+    /// <param name="value">Input URL string.</param>
+    /// <returns><c>true</c> if valid HTTP(S) URL; otherwise <c>false</c>.</returns>
     public static bool IsHttpOrHttpsUrl(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
@@ -46,10 +46,10 @@ public static class UrlSafety
     }
 
     /// <summary>
-    /// 校验字符串是否为安全的站内单斜杠相对路径（排除协议相对路径 //）或 http(s):// 外链
+    /// Validates whether a string is a safe single-slash relative path (rejecting protocol-relative //) or HTTP(S) URL.
     /// </summary>
-    /// <param name="value">待校验的路径或 URL</param>
-    /// <returns>是否安全允许入库或渲染</returns>
+    /// <param name="value">Input path or URL.</param>
+    /// <returns><c>true</c> if safe to store and render; otherwise <c>false</c>.</returns>
     public static bool IsSafeHttpOrRelativePath(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
@@ -72,10 +72,10 @@ public static class UrlSafety
     }
 
     /// <summary>
-    /// 校验邮箱格式是否安全（禁止注入 mailto:/javascript: 等协议前缀或控制字符）
+    /// Validates an email address while rejecting dangerous scheme prefixes and control characters.
     /// </summary>
-    /// <param name="value">待校验的电子邮箱字符串</param>
-    /// <returns>是否为安全邮箱格式</returns>
+    /// <param name="value">Input email string.</param>
+    /// <returns><c>true</c> if valid and safe; otherwise <c>false</c>.</returns>
     public static bool IsSafeEmail(string? value)
     {
         if (string.IsNullOrWhiteSpace(value))
@@ -99,11 +99,11 @@ public static class UrlSafety
     }
 
     /// <summary>
-    /// 校验出站抓取 URL 是否为合法的公网 HTTP(S) 地址（拦截本机、内网字面 IP 与常见内网保留域名）
+    /// Validates an outbound HTTP(S) target URL while blocking loopback, private, and internal hostnames.
     /// </summary>
-    /// <param name="rawUrl">原始抓取地址</param>
-    /// <param name="uri">校验通过后输出的绝对 URI</param>
-    /// <returns>是否为合法公网 HTTP(S) 目标</returns>
+    /// <param name="rawUrl">Raw target URL.</param>
+    /// <param name="uri">Parsed URI when valid.</param>
+    /// <returns><c>true</c> if the target is a public HTTP(S) endpoint; otherwise <c>false</c>.</returns>
     public static bool TryValidatePublicHttpUrl(string? rawUrl, out Uri? uri)
     {
         uri = null;
@@ -139,10 +139,10 @@ public static class UrlSafety
     }
 
     /// <summary>
-    /// 判断 IP 地址是否属于回环、内网、链路本地（含云元数据 169.254.169.254）或其他保留不可路由网段
+    /// Checks whether an IP address belongs to loopback, private, link-local, or reserved ranges.
     /// </summary>
-    /// <param name="address">目标 IP 地址</param>
-    /// <returns>若为私网/回环/保留地址返回 true</returns>
+    /// <param name="address">Target IP address.</param>
+    /// <returns><c>true</c> if private or reserved; otherwise <c>false</c>.</returns>
     public static bool IsPrivateOrReservedIpAddress(IPAddress address)
     {
         ArgumentNullException.ThrowIfNull(address);
@@ -205,66 +205,57 @@ public static class UrlSafety
 
     private static bool IsReservedIpv4(byte b0, byte b1, byte b2, byte b3)
     {
-        // 0.0.0.0/8 (Current network) & 127.0.0.0/8 (Loopback)
         if (b0 == 0 || b0 == 127)
         {
             return true;
         }
 
-        // 10.0.0.0/8 (RFC 1918)
         if (b0 == 10)
         {
             return true;
         }
 
-        // 100.64.0.0/10 (Carrier-grade NAT / RFC 6598)
         if (b0 == 100 && b1 >= 64 && b1 <= 127)
         {
             return true;
         }
 
-        // 169.254.0.0/16 (Link-local / Cloud metadata)
         if (b0 == 169 && b1 == 254)
         {
             return true;
         }
 
-        // 172.16.0.0/12 (RFC 1918)
         if (b0 == 172 && b1 >= 16 && b1 <= 31)
         {
             return true;
         }
 
-        // 192.0.0.0/24 & 192.0.2.0/24 (IETF protocol assignments / TEST-NET-1)
         if (b0 == 192 && b1 == 0 && (b2 == 0 || b2 == 2))
         {
             return true;
         }
 
-        // 192.168.0.0/16 (RFC 1918)
         if (b0 == 192 && b1 == 168)
         {
             return true;
         }
 
-        // 198.18.0.0/15 (Benchmarking) & 198.51.100.0/24 (TEST-NET-2)
         if (b0 == 198 && (b1 == 18 || b1 == 19 || (b1 == 51 && b2 == 100)))
         {
             return true;
         }
 
-        // 203.0.113.0/24 (TEST-NET-3)
         if (b0 == 203 && b1 == 0 && b2 == 113)
         {
             return true;
         }
 
-        // 224.0.0.0/4 (Multicast & Reserved / Broadcast)
         if (b0 >= 224)
         {
             return true;
         }
 
+        _ = b3;
         return false;
     }
 

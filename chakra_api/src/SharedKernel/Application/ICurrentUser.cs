@@ -1,28 +1,29 @@
 namespace SharedKernel.Application;
 
 /// <summary>
-/// 当前登录用户抽象（从 JWT Claims 读取）
+/// Abstraction for accessing the currently authenticated user.
 /// </summary>
 public interface ICurrentUser
 {
     /// <summary>
-    /// 用户ID（未登录返回 0）
+    /// Authenticated user ID (0 when unauthenticated).
     /// </summary>
     long UserId { get; }
 
     /// <summary>
-    /// 用户名
+    /// Authenticated username.
     /// </summary>
     string Username { get; }
 
     /// <summary>
-    /// 是否已认证
+    /// Indicates whether the current request is authenticated.
     /// </summary>
     bool IsAuthenticated { get; }
 
     /// <summary>
-    /// 是否拥有指定角色
+    /// Checks whether the current user belongs to the specified role.
     /// </summary>
-    /// <param name="role">角色名</param>
+    /// <param name="role">Role code.</param>
+    /// <returns><c>true</c> if the user has the role; otherwise <c>false</c>.</returns>
     bool IsInRole(string role);
 }

@@ -1,16 +1,16 @@
 namespace SharedKernel.Application;
 
 /// <summary>
-/// 分页查询安全辅助工具
+/// Safe pagination calculation helpers.
 /// </summary>
 public static class PaginationHelper
 {
     /// <summary>
-    /// 使用 64 位整数计算 SQL OFFSET，避免大页码触发 Int32 乘法溢出为负数导致数据库报错
+    /// Calculates SQL OFFSET using 64-bit arithmetic to prevent Int32 overflow on large page numbers.
     /// </summary>
-    /// <param name="pageIndex">当前页码（从 1 开始）</param>
-    /// <param name="pageSize">每页记录数</param>
-    /// <returns>64 位安全偏移量</returns>
+    /// <param name="pageIndex">1-based page index.</param>
+    /// <param name="pageSize">Items per page.</param>
+    /// <returns>Non-negative 64-bit offset.</returns>
     public static long CalculateOffset(int pageIndex, int pageSize)
     {
         var safePageIndex = Math.Max(1, pageIndex);

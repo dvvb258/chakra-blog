@@ -4,7 +4,7 @@ using SharedKernel.Application.Exceptions;
 namespace Platform.Application.Media;
 
 /// <summary>
-/// 管理端图片上传安全校验器（校验扩展名、请求 MIME 类型与文件魔数一致性，返回服务端可信 ContentType）
+/// Validates uploaded image streams against allowed extensions, declared MIME types, and binary magic headers.
 /// </summary>
 public static class ImageUploadValidator
 {
@@ -52,12 +52,12 @@ public static class ImageUploadValidator
     private static readonly HashSet<int> ValidBmpDibHeaderSizes = [12, 40, 52, 56, 64, 108, 124];
 
     /// <summary>
-    /// 校验上传的图片流、文件名与声明 MIME 类型，返回不可伪造的服务端规范 MIME 与扩展名
+    /// Validates the stream, file extension, and declared MIME type, returning server-trusted canonical metadata.
     /// </summary>
-    /// <param name="stream">上传文件二进制流</param>
-    /// <param name="fileName">原始文件名</param>
-    /// <param name="declaredContentType">请求携带的 ContentType</param>
-    /// <returns>经过严格核验的图片规范元数据</returns>
+    /// <param name="stream">Uploaded file stream.</param>
+    /// <param name="fileName">Original file name.</param>
+    /// <param name="declaredContentType">Client-declared Content-Type header.</param>
+    /// <returns>Server-verified <see cref="ValidatedImageResult"/>.</returns>
     public static ValidatedImageResult ValidateAndDetect(Stream stream, string fileName, string? declaredContentType)
     {
         ArgumentNullException.ThrowIfNull(stream);
@@ -65,7 +65,10 @@ public static class ImageUploadValidator
         var ext = Path.GetExtension(fileName);
         if (string.IsNullOrWhiteSpace(ext) || !AllAllowedExtensions.Contains(ext))
         {
-            throw new BusinessException($"仅支持上传图片类型文件（{string.Join(", ", AllAllowedExtensions)}）", 400);
+            throw new BusinessException(
+                $"Only image files are supported ({string.Join(", ", AllAllowedExtensions)}).",
+                400,
+                "PLATFORM.UNSUPPORTED_FILE_EXTENSION");
         }
 
         var normalizedDeclaredMime = NormalizeMediaType(declaredContentType);
@@ -73,22 +76,34 @@ public static class ImageUploadValidator
             !string.Equals(normalizedDeclaredMime, "application/octet-stream", StringComparison.OrdinalIgnoreCase) &&
             !IsAllowedDeclaredMime(normalizedDeclaredMime))
         {
-            throw new BusinessException("不支持的文件 MIME 类型，仅允许上传合法静态/动图图片", 400);
+            throw new BusinessException(
+                "Unsupported file MIME type. Only valid image uploads are allowed.",
+                400,
+                "PLATFORM.UNSUPPORTED_MIME_TYPE");
         }
 
         var rule = DetectRuleFromMagicHeader(stream)
-            ?? throw new BusinessException("文件头校验失败，上传文件非有效合法图片", 400);
+            ?? throw new BusinessException(
+                "Invalid file signature. The uploaded file is not a valid image.",
+                400,
+                "PLATFORM.INVALID_FILE_SIGNATURE");
 
         if (!rule.AllowedExtensions.Contains(ext))
         {
-            throw new BusinessException("文件扩展名与实际图片格式不匹配", 400);
+            throw new BusinessException(
+                "File extension does not match the detected image format.",
+                400,
+                "PLATFORM.EXTENSION_MISMATCH");
         }
 
         if (!string.IsNullOrEmpty(normalizedDeclaredMime) &&
             !string.Equals(normalizedDeclaredMime, "application/octet-stream", StringComparison.OrdinalIgnoreCase) &&
             !rule.AllowedDeclaredContentTypes.Contains(normalizedDeclaredMime))
         {
-            throw new BusinessException("请求 Content-Type 与实际图片格式不匹配", 400);
+            throw new BusinessException(
+                "Declared Content-Type does not match the detected image format.",
+                400,
+                "PLATFORM.MIME_MISMATCH");
         }
 
         return new ValidatedImageResult(rule.CanonicalContentType, ext.ToLowerInvariant());
@@ -153,6 +168,7 @@ public static class ImageUploadValidator
                 return WebpRule;
             }
 
+            // Require valid DIB header length to reject spoofed "BM..." script payloads.
             if (header[0] == 0x42 && header[1] == 0x4D && bytesRead >= 26)
             {
                 var dibHeaderSize = BinaryPrimitives.ReadInt32LittleEndian(header.Slice(14, 4));

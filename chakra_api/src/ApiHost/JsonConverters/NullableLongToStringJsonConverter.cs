@@ -4,8 +4,8 @@ using System.Text.Json.Serialization;
 namespace ApiHost.JsonConverters;
 
 /// <summary>
-/// 将可空 64 位长整数 (<see cref="Nullable{Int64}"/>) 序列化为 JSON 字符串，防止 JavaScript 端 Number 精度丢失。
-/// 反序列化时同时兼容 Null、字符串和原生数字格式。
+/// Serializes nullable 64-bit integers (<see cref="Nullable{Int64}"/>) as JSON strings to prevent precision loss in JavaScript.
+/// Deserialization accepts null, string, and numeric JSON tokens.
 /// </summary>
 public sealed class NullableLongToStringJsonConverter : JsonConverter<long?>
 {
@@ -30,7 +30,7 @@ public sealed class NullableLongToStringJsonConverter : JsonConverter<long?>
                 return value;
             }
 
-            throw new JsonException($"无法将字符串 \"{str}\" 解析为可空 64 位长整型 (Int64)。");
+            throw new JsonException($"Unable to parse \"{str}\" as a nullable 64-bit integer (Int64).");
         }
 
         if (reader.TokenType == JsonTokenType.Number)
@@ -38,7 +38,7 @@ public sealed class NullableLongToStringJsonConverter : JsonConverter<long?>
             return reader.GetInt64();
         }
 
-        throw new JsonException($"非法的 Token 类型 \"{reader.TokenType}\"，期望数字、数值字符串或 null。");
+        throw new JsonException($"Unexpected JSON token \"{reader.TokenType}\"; expected null, string, or number.");
     }
 
     /// <inheritdoc />

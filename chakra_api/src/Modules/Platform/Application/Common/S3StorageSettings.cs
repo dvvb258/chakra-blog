@@ -1,22 +1,22 @@
 namespace Platform.Application.Common;
 
 /// <summary>
-/// 通用 S3 兼容对象存储配置（支持七牛云 S3、MinIO、阿里云 OSS、AWS S3 等）
+/// Configuration options for S3-compatible object storage providers (AWS S3, MinIO, Cloudflare R2, etc.).
 /// </summary>
 public sealed class S3StorageSettings
 {
     /// <summary>
-    /// 配置节点名称
+    /// Legacy configuration section name kept for backward compatibility.
     /// </summary>
     public const string SectionName = "S3Storage";
 
     /// <summary>
-    /// S3 服务端点
+    /// S3 service endpoint URL.
     /// </summary>
     public string ServiceUrl { get; set; } = string.Empty;
 
     /// <summary>
-    /// S3 服务端点别名（兼容 Endpoint 命名）
+    /// Alias for <see cref="ServiceUrl"/>.
     /// </summary>
     public string Endpoint
     {
@@ -25,22 +25,22 @@ public sealed class S3StorageSettings
     }
 
     /// <summary>
-    /// S3 访问密钥 ID
+    /// S3 access key ID.
     /// </summary>
     public string AccessKey { get; set; } = string.Empty;
 
     /// <summary>
-    /// S3 私有密钥
+    /// S3 secret access key.
     /// </summary>
     public string SecretKey { get; set; } = string.Empty;
 
     /// <summary>
-    /// 存储桶名称
+    /// Target bucket name.
     /// </summary>
     public string BucketName { get; set; } = string.Empty;
 
     /// <summary>
-    /// 存储桶名称别名（兼容 Bucket 命名）
+    /// Alias for <see cref="BucketName"/>.
     /// </summary>
     public string Bucket
     {
@@ -49,17 +49,17 @@ public sealed class S3StorageSettings
     }
 
     /// <summary>
-    /// 存储区域（Region），默认 auto
+    /// Storage region (default: <c>auto</c>).
     /// </summary>
     public string Region { get; set; } = "auto";
 
     /// <summary>
-    /// 公开访问基础域名
+    /// Optional public CDN or bucket base URL.
     /// </summary>
     public string PublicUrl { get; set; } = string.Empty;
 
     /// <summary>
-    /// 是否强制使用路径样式（ForcePathStyle），默认 true
+    /// Whether to force path-style S3 addressing (default: <c>true</c>).
     /// </summary>
     public bool ForcePathStyle { get; set; } = true;
 }

@@ -1,43 +1,43 @@
 namespace SharedKernel.Application;
 
 /// <summary>
-/// 分页查询结果
+/// Standardized paginated query result.
 /// </summary>
-/// <typeparam name="T">列表项类型</typeparam>
+/// <typeparam name="T">Item type.</typeparam>
 public class PagedResult<T>
 {
     /// <summary>
-    /// 数据列表
+    /// Items on the current page.
     /// </summary>
     public List<T> Items { get; set; } = [];
 
     /// <summary>
-    /// 总记录数
+    /// Total matching record count.
     /// </summary>
     public int Total { get; set; }
 
     /// <summary>
-    /// 当前页码
+    /// 1-based current page index.
     /// </summary>
     public int PageIndex { get; set; }
 
     /// <summary>
-    /// 每页大小
+    /// Maximum items per page.
     /// </summary>
     public int PageSize { get; set; }
 
     /// <summary>
-    /// 总页数
+    /// Total page count.
     /// </summary>
     public int TotalPages => PageSize > 0 ? (int)Math.Ceiling((double)Total / PageSize) : 0;
 
     /// <summary>
-    /// 是否有上一页
+    /// Whether a previous page exists.
     /// </summary>
     public bool HasPreviousPage => PageIndex > 1;
 
     /// <summary>
-    /// 是否有下一页
+    /// Whether a next page exists.
     /// </summary>
     public bool HasNextPage => PageIndex < TotalPages;
 }

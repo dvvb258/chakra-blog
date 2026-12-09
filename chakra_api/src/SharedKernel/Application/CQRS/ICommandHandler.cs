@@ -3,19 +3,19 @@ using MediatR;
 namespace SharedKernel.Application.CQRS;
 
 /// <summary>
-/// 命令处理器接口（有返回值）
+/// Handler contract for commands returning a response.
 /// </summary>
-/// <typeparam name="TCommand">命令类型</typeparam>
-/// <typeparam name="TResponse">返回类型</typeparam>
+/// <typeparam name="TCommand">Command type.</typeparam>
+/// <typeparam name="TResponse">Response type.</typeparam>
 public interface ICommandHandler<in TCommand, TResponse> : IRequestHandler<TCommand, TResponse>
     where TCommand : ICommand<TResponse>
 {
 }
 
 /// <summary>
-/// 命令处理器接口（无返回值）
+/// Handler contract for commands without a return payload.
 /// </summary>
-/// <typeparam name="TCommand">命令类型</typeparam>
+/// <typeparam name="TCommand">Command type.</typeparam>
 public interface ICommandHandler<in TCommand> : IRequestHandler<TCommand>
     where TCommand : ICommand
 {

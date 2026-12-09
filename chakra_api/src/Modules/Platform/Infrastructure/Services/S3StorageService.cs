@@ -9,7 +9,7 @@ using SharedKernel.Application.Exceptions;
 namespace Platform.Infrastructure.Services;
 
 /// <summary>
-/// 通用 S3 兼容协议对象存储服务实现（支持七牛云 S3、MinIO、AWS S3 等）
+/// S3-compatible object storage implementation of <see cref="IStorageService"/>.
 /// </summary>
 public sealed class S3StorageService : IStorageService, IDisposable
 {
@@ -21,8 +21,8 @@ public sealed class S3StorageService : IStorageService, IDisposable
     /// <summary>
     /// Initializes a new instance of the <see cref="S3StorageService"/> class.
     /// </summary>
-    /// <param name="options">S3 存储配置项</param>
-    /// <param name="logger">日志记录器</param>
+    /// <param name="options">S3 storage configuration options.</param>
+    /// <param name="logger">Logger instance.</param>
     public S3StorageService(
         IOptions<S3StorageSettings> options,
         ILogger<S3StorageService> logger)
@@ -79,19 +79,19 @@ public sealed class S3StorageService : IStorageService, IDisposable
             }
 
             var fullUrl = $"{publicBase}/{key}";
-            _logger.LogInformation("媒体文件已成功上传至 S3 兼容存储: Key={Key}, URL={Url}", key, fullUrl);
+            _logger.LogInformation("Uploaded file to S3 storage: Key={Key}, Url={Url}", key, fullUrl);
 
             return fullUrl;
         }
         catch (AmazonS3Exception ex)
         {
-            _logger.LogError(ex, "S3 兼容存储上传失败: Code={ErrorCode}, Message={Message}", ex.ErrorCode, ex.Message);
-            throw new BusinessException($"对象存储服务响应异常: {ex.Message}", 502);
+            _logger.LogError(ex, "S3 storage upload failed: Code={ErrorCode}, Message={Message}", ex.ErrorCode, ex.Message);
+            throw new BusinessException($"Object storage service returned an error: {ex.Message}", 502, "PLATFORM.S3_UPSTREAM_ERROR");
         }
         catch (Exception ex) when (ex is not BusinessException)
         {
-            _logger.LogError(ex, "S3 兼容存储上传过程发生未知异常");
-            throw new BusinessException("上传文件至云存储失败，请稍后重试", 500);
+            _logger.LogError(ex, "Unexpected error uploading file to S3 storage");
+            throw new BusinessException("Failed to upload file to object storage.", 500, "PLATFORM.STORAGE_ERROR");
         }
     }
 
@@ -129,11 +129,11 @@ public sealed class S3StorageService : IStorageService, IDisposable
             };
 
             await client.DeleteObjectAsync(request, cancellationToken);
-            _logger.LogInformation("已从 S3 兼容存储删除文件: Key={Key}", key);
+            _logger.LogInformation("Deleted file from S3 storage: Key={Key}", key);
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "从 S3 兼容存储删除文件异常: URL={Url}", fileUrl);
+            _logger.LogWarning(ex, "Failed to delete file from S3 storage: Url={Url}", fileUrl);
         }
     }
 
@@ -162,7 +162,10 @@ public sealed class S3StorageService : IStorageService, IDisposable
                 string.IsNullOrWhiteSpace(_settings.SecretKey) ||
                 string.IsNullOrWhiteSpace(_settings.BucketName))
             {
-                throw new BusinessException("系统尚未配置 S3 兼容对象存储（ServiceUrl / AccessKey / SecretKey / BucketName），无法执行存储操作", 500);
+                throw new BusinessException(
+                    "S3-compatible storage is not fully configured (ServiceUrl, AccessKey, SecretKey, BucketName).",
+                    500,
+                    "PLATFORM.STORAGE_NOT_CONFIGURED");
             }
 
             var credentials = new BasicAWSCredentials(_settings.AccessKey.Trim(), _settings.SecretKey.Trim());

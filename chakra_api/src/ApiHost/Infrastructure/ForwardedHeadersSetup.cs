@@ -4,7 +4,7 @@ using Microsoft.AspNetCore.HttpOverrides;
 namespace ApiHost.Infrastructure;
 
 /// <summary>
-/// 反向代理转发头（X-Forwarded-For / X-Forwarded-Proto）配置辅助器
+/// Configures reverse-proxy forwarded headers (X-Forwarded-For and X-Forwarded-Proto).
 /// </summary>
 public static class ForwardedHeadersSetup
 {
@@ -17,10 +17,10 @@ public static class ForwardedHeadersSetup
     ];
 
     /// <summary>
-    /// 配置受信任的反向代理网段与转发深度，保障容器部署与前置代理下的真实客户端 IP 与 HTTPS 状态识别
+    /// Configures trusted proxy networks and forwarding limits for reverse-proxy and container deployments.
     /// </summary>
-    /// <param name="options">转发头配置项</param>
-    /// <param name="configuration">应用配置</param>
+    /// <param name="options">Forwarded headers options.</param>
+    /// <param name="configuration">Application configuration.</param>
     public static void Configure(ForwardedHeadersOptions options, IConfiguration configuration)
     {
         ArgumentNullException.ThrowIfNull(options);
@@ -31,8 +31,7 @@ public static class ForwardedHeadersSetup
         var forwardLimit = configuration.GetValue<int?>("ReverseProxy:ForwardLimit");
         options.ForwardLimit = forwardLimit is > 0 ? forwardLimit.Value : 2;
 
-        // 默认自动信任 RFC 1918 私有网段与 IPv6 ULA，兼容 Docker Compose 容器桥接（chakra-admin / chakra-blog）与本机反代；
-        // 若部署在特殊代理网络下或需仅允许特定反代主机，可通过 ReverseProxy:KnownProxies / KnownNetworks 显式追加，或将 TrustPrivateNetworks 设为 false。
+        // Trust RFC 1918 private ranges and IPv6 ULA by default for local/Docker bridge proxies.
         var trustPrivateNetworks = configuration.GetValue<bool?>("ReverseProxy:TrustPrivateNetworks") ?? true;
         if (trustPrivateNetworks)
         {
@@ -70,7 +69,6 @@ public static class ForwardedHeadersSetup
             yield break;
         }
 
-        // 兼容环境变量传入逗号分隔的代理 IP / 网段列表
         var raw = section.Value;
         if (string.IsNullOrWhiteSpace(raw))
         {

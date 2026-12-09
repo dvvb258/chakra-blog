@@ -5,7 +5,7 @@ using SharedKernel.Modularity;
 namespace Platform.Infrastructure;
 
 /// <summary>
-/// Platform 模块描述符
+/// Platform module registration descriptor.
 /// </summary>
 public sealed class PlatformModule : IChakraModule
 {

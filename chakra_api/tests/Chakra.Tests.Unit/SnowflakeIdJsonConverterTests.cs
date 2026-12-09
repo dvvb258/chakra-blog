@@ -1,13 +1,21 @@
 using System.Text.Json;
 using ApiHost.JsonConverters;
 using FluentAssertions;
-using Identity.Application.Users.DTOs;
 using Xunit;
 
-namespace Chakra.Tests.Unit;
+namespace ChakraCore.Tests.Unit;
 
 public class SnowflakeIdJsonConverterTests
 {
+    private sealed record SamplePayload
+    {
+        public long Id { get; init; }
+
+        public long? ParentId { get; init; }
+
+        public List<long>? ItemIds { get; init; }
+    }
+
     private static readonly JsonSerializerOptions JsonOptions = new()
     {
         PropertyNameCaseInsensitive = true,
@@ -19,44 +27,40 @@ public class SnowflakeIdJsonConverterTests
     };
 
     [Fact]
-    public void CreateRoleRequest_WithLargeStringSnowflakeIds_ShouldDeserializeCorrectly()
+    public void Deserialize_WithLargeStringSnowflakeIds_ShouldPreserveFullPrecision()
     {
-        // 超过 JS 2^53 - 1 (9007199254740991) 的 64 位雪花 ID
         const string largeId1 = "9007199254740999";
         const string largeId2 = "184628391029384756";
         var json = $$"""
             {
-                "code": "Editor",
-                "name": "内容编辑",
-                "menuIds": ["{{largeId1}}", "{{largeId2}}"]
+                "id": "{{largeId1}}",
+                "parentId": "{{largeId2}}",
+                "itemIds": ["{{largeId1}}", "{{largeId2}}"]
             }
             """;
 
-        var result = JsonSerializer.Deserialize<CreateRoleRequest>(json, JsonOptions);
+        var result = JsonSerializer.Deserialize<SamplePayload>(json, JsonOptions);
 
         result.Should().NotBeNull();
-        result!.MenuIds.Should().NotBeNull();
-        result.MenuIds.Should().HaveCount(2);
-        result.MenuIds![0].ToString().Should().Be(largeId1);
-        result.MenuIds![1].ToString().Should().Be(largeId2);
+        result!.Id.ToString().Should().Be(largeId1);
+        result.ParentId!.Value.ToString().Should().Be(largeId2);
+        result.ItemIds.Should().HaveCount(2);
+        result.ItemIds![0].ToString().Should().Be(largeId1);
+        result.ItemIds![1].ToString().Should().Be(largeId2);
     }
 
     [Fact]
-    public void CreateMenuRequest_WithLargeStringParentId_ShouldDeserializeCorrectly()
+    public void Serialize_ShouldEmitSnowflakeIdsAsStrings()
     {
-        const string largeParentId = "184628391029384756";
-        var json = $$"""
-            {
-                "name": "子菜单",
-                "path": "/sub",
-                "parentId": "{{largeParentId}}"
-            }
-            """;
+        var payload = new SamplePayload
+        {
+            Id = 184628391029384756L,
+            ParentId = null,
+        };
 
-        var result = JsonSerializer.Deserialize<CreateMenuRequest>(json, JsonOptions);
+        var json = JsonSerializer.Serialize(payload, JsonOptions);
 
-        result.Should().NotBeNull();
-        result!.ParentId.Should().NotBeNull();
-        result.ParentId!.Value.ToString().Should().Be(largeParentId);
+        json.Should().Contain("\"Id\":\"184628391029384756\"");
+        json.Should().Contain("\"ParentId\":null");
     }
 }

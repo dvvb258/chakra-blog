@@ -9,7 +9,7 @@ using SharedKernel.Domain;
 namespace Platform.Infrastructure.Services;
 
 /// <summary>
-/// 本地磁盘静态文件存储服务实现（开箱即用，零外部云存储依赖）
+/// Local filesystem implementation of <see cref="IStorageService"/> with path-traversal protection.
 /// </summary>
 public sealed class LocalStorageService : IStorageService
 {
@@ -21,10 +21,10 @@ public sealed class LocalStorageService : IStorageService
     /// <summary>
     /// Initializes a new instance of the <see cref="LocalStorageService"/> class.
     /// </summary>
-    /// <param name="options">本地存储配置选项</param>
-    /// <param name="environment">Web 宿主环境</param>
-    /// <param name="httpContextAccessor">HTTP 上下文访问器</param>
-    /// <param name="logger">日志记录器</param>
+    /// <param name="options">Local storage options.</param>
+    /// <param name="environment">Web host environment.</param>
+    /// <param name="httpContextAccessor">HTTP context accessor.</param>
+    /// <param name="logger">Logger instance.</param>
     public LocalStorageService(
         IOptions<LocalStorageSettings> options,
         IWebHostEnvironment environment,
@@ -64,13 +64,19 @@ public sealed class LocalStorageService : IStorageService
         }
         catch (UnauthorizedAccessException ex)
         {
-            _logger.LogError(ex, "创建本地存储子目录无写入权限: {Path}", physicalTargetDir);
-            throw new BusinessException($"本地存储目录 [{physicalTargetDir}] 无写入权限，请检查挂载目录权限。", 500);
+            _logger.LogError(ex, "Insufficient permissions to create local upload directory: {Path}", physicalTargetDir);
+            throw new BusinessException(
+                $"Local storage directory [{physicalTargetDir}] is not writable. Check volume permissions.",
+                500,
+                "PLATFORM.STORAGE_PERMISSION_DENIED");
         }
         catch (Exception ex)
         {
-            _logger.LogError(ex, "创建本地存储子目录失败: {Path}", physicalTargetDir);
-            throw new BusinessException($"创建本地存储目录失败: {ex.Message}", 500);
+            _logger.LogError(ex, "Failed to create local upload directory: {Path}", physicalTargetDir);
+            throw new BusinessException(
+                $"Failed to prepare local storage directory: {ex.Message}",
+                500,
+                "PLATFORM.STORAGE_ERROR");
         }
 
         var uniqueId = SnowflakeIdGenerator.NextId().ToString();
@@ -95,11 +101,14 @@ public sealed class LocalStorageService : IStorageService
         }
         catch (UnauthorizedAccessException ex)
         {
-            _logger.LogError(ex, "写入本地媒体文件无写入权限: {Path}", physicalFilePath);
-            throw new BusinessException($"本地存储文件 [{physicalFilePath}] 写入失败，存储目录权限不足。", 500);
+            _logger.LogError(ex, "Insufficient permissions to write uploaded file: {Path}", physicalFilePath);
+            throw new BusinessException(
+                $"Failed to write local storage file [{physicalFilePath}] due to insufficient permissions.",
+                500,
+                "PLATFORM.STORAGE_PERMISSION_DENIED");
         }
 
-        _logger.LogInformation("文件已成功保存至本地存储: {Path}", physicalFilePath);
+        _logger.LogInformation("Stored file locally at {Path}", physicalFilePath);
 
         var requestPath = string.IsNullOrWhiteSpace(_settings.RequestPath) ? "/uploads" : _settings.RequestPath.Trim();
         if (!requestPath.StartsWith('/'))
@@ -157,22 +166,26 @@ public sealed class LocalStorageService : IStorageService
 
                 var fullTargetPath = Path.GetFullPath(physicalPath);
 
+                // Ensure the resolved path stays strictly inside the configured upload root.
                 if (!fullTargetPath.StartsWith(fullBasePath, StringComparison.OrdinalIgnoreCase))
                 {
-                    _logger.LogWarning("安全拦截：尝试访问并删除上传目录之外的文件: {Url} -> {ResolvedPath}", fileUrl, fullTargetPath);
+                    _logger.LogWarning(
+                        "Blocked path-traversal delete attempt outside upload root: {Url} -> {ResolvedPath}",
+                        fileUrl,
+                        fullTargetPath);
                     return Task.CompletedTask;
                 }
 
                 if (File.Exists(fullTargetPath))
                 {
                     File.Delete(fullTargetPath);
-                    _logger.LogInformation("本地文件已成功删除: {Path}", fullTargetPath);
+                    _logger.LogInformation("Deleted local file at {Path}", fullTargetPath);
                 }
             }
         }
         catch (Exception ex)
         {
-            _logger.LogWarning(ex, "尝试删除本地媒体文件失败: {Url}", fileUrl);
+            _logger.LogWarning(ex, "Failed to delete local file: {Url}", fileUrl);
         }
 
         return Task.CompletedTask;

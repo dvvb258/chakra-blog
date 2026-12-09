@@ -1,19 +1,20 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Http;
+using SharedKernel.Application;
 
 namespace SharedKernel.Api;
 
 /// <summary>
-/// 从 HttpContext JWT Claims 读取当前用户
+/// Reads authenticated user context from <see cref="HttpContext"/> claims.
 /// </summary>
-public class CurrentUser : Application.ICurrentUser
+public class CurrentUser : ICurrentUser
 {
     private readonly IHttpContextAccessor _httpContextAccessor;
 
     /// <summary>
-    /// 初始化当前用户实例
+    /// Initializes a new instance of the <see cref="CurrentUser"/> class.
     /// </summary>
-    /// <param name="httpContextAccessor">HttpContext 访问器</param>
+    /// <param name="httpContextAccessor">HTTP context accessor.</param>
     public CurrentUser(IHttpContextAccessor httpContextAccessor)
     {
         _httpContextAccessor = httpContextAccessor;

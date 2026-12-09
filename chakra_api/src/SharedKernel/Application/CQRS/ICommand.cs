@@ -3,15 +3,15 @@ using MediatR;
 namespace SharedKernel.Application.CQRS;
 
 /// <summary>
-/// 命令接口（写操作，有返回值）
+/// Marker interface for write commands returning a response.
 /// </summary>
-/// <typeparam name="TResponse">返回类型</typeparam>
+/// <typeparam name="TResponse">Response type.</typeparam>
 public interface ICommand<out TResponse> : IRequest<TResponse>
 {
 }
 
 /// <summary>
-/// 命令接口（写操作，无返回值）
+/// Marker interface for write commands without a return payload.
 /// </summary>
 public interface ICommand : IRequest
 {

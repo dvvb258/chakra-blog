@@ -9,7 +9,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
 using Xunit;
 
-namespace Chakra.Tests.Unit;
+namespace ChakraCore.Tests.Unit;
 
 public class ForwardedHeadersSetupTests
 {

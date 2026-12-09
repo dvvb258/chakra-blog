@@ -2,7 +2,7 @@ using FluentAssertions;
 using SharedKernel.Domain;
 using Xunit;
 
-namespace Chakra.Tests.Unit;
+namespace ChakraCore.Tests.Unit;
 
 public class SnowflakeIdGeneratorTests
 {

@@ -4,20 +4,20 @@ using SharedKernel.Application;
 namespace SharedKernel.Api;
 
 /// <summary>
-/// API控制器基类
+/// Base controller providing standardized <see cref="ApiResult{T}"/> response helpers.
 /// </summary>
 [ApiController]
 [Route("api/[controller]")]
 public abstract class BaseApiController : ControllerBase
 {
     /// <summary>
-    /// 返回成功结果
+    /// Returns a standardized 200 OK response envelope.
     /// </summary>
-    /// <typeparam name="T">数据类型</typeparam>
-    /// <param name="data">数据</param>
-    /// <param name="message">消息</param>
-    /// <returns>结果</returns>
-    protected IActionResult Success<T>(T data, string message = "操作成功")
+    /// <typeparam name="T">Payload type.</typeparam>
+    /// <param name="data">Response payload.</param>
+    /// <param name="message">Human-readable status message.</param>
+    /// <returns>Formatted <see cref="OkObjectResult"/>.</returns>
+    protected IActionResult Success<T>(T data, string message = "Success")
     {
         var traceId = HttpContext.Items["TraceId"] as string
                       ?? HttpContext.TraceIdentifier;

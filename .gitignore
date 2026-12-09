@@ -1,0 +1,83 @@
+# ==============================================================================
+# ChakraCore Repository .gitignore
+# ==============================================================================
+
+# --- Environment & Secrets ---
+.env
+.env.*
+!.env.example
+**/appsettings.Local.json
+**/appsettings.*.Local.json
+**/secrets*.json
+*.pfx
+*.key
+*.pem
+
+# --- Runtime Data, Uploads & Logs ---
+uploads/
+**/uploads/
+logs/
+**/logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+
+# --- .NET Build & Test Artifacts ---
+[Bb]in/
+[Oo]bj/
+[Dd]ebug/
+[Dd]ebugPublic/
+[Rr]elease/
+[Rr]eleases/
+publish/
+artifacts/
+[Tt]est[Rr]esult*/
+coverage/
+*.coverage
+*.coveragexml
+*.pdb
+*.tmp
+*.nuget.props
+*.nuget.targets
+project.lock.json
+project.fragment.lock.json
+**/Properties/launchSettings.json
+
+# --- Node / Frontend Artifacts (Admin & Future Clients) ---
+node_modules/
+dist/
+dist-ssr/
+.next/
+.vite/
+*.tsbuildinfo
+
+# --- Local Databases ---
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+
+# --- IDEs, Editors & OS ---
+.vs/
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.suo
+*.user
+*.userosscache
+*.sln.docstates
+*.DotSettings.user
+sourcetreeconfig.json
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# --- AI Agent Local Scratch / Worktrees ---
+# Keep shared governance files (AGENTS.md, CLAUDE.md, docs/specs/) tracked!
+.workbuddy/
+.worktrees/
+.claude/settings.local.json
+**/BenchmarkDotNet.Artifacts/

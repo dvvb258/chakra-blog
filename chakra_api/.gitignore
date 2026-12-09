@@ -296,6 +296,5 @@ __pycache__/
 
 *.db
 *.sqlite3
-
-
-**/BenchmarkDotNet.Artifacts/.worktrees/
+**/BenchmarkDotNet.Artifacts/
+.worktrees/

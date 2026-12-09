@@ -6,10 +6,10 @@
     <Nullable>enable</Nullable>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
+    <AssemblyName>ChakraCore.Tests.Unit</AssemblyName>
   </PropertyGroup>
 
   <ItemGroup>
-    <PackageReference Include="Microsoft.EntityFrameworkCore.InMemory" />
     <PackageReference Include="Microsoft.NET.Test.Sdk" />
     <PackageReference Include="xunit" />
     <PackageReference Include="xunit.runner.visualstudio">
@@ -21,8 +21,6 @@
 
   <ItemGroup>
     <ProjectReference Include="..\..\src\SharedKernel\SharedKernel.csproj" />
-    <ProjectReference Include="..\..\src\Modules\Identity\Identity.csproj" />
-    <ProjectReference Include="..\..\src\Modules\Logging\Logging.csproj" />
     <ProjectReference Include="..\..\src\Modules\Platform\Platform.csproj" />
     <ProjectReference Include="..\..\src\ApiHost\ApiHost.csproj" />
   </ItemGroup>
