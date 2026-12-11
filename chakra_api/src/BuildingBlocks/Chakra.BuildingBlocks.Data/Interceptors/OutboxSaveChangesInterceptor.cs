@@ -1,3 +1,4 @@
+using System.Data.Common;
 using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Chakra.BuildingBlocks.Core.Domain;
@@ -11,9 +12,10 @@ namespace Chakra.BuildingBlocks.Data.Interceptors;
 /// <summary>
 /// Step 3 and Step 5 of the <c>SaveChangesAsync</c> pipeline (executed after <see cref="DomainEventInterceptor"/>):
 /// serializes <see cref="Entity.IntegrationEvents"/> into <see cref="OutboxMessage"/> rows within the same transaction,
-/// restores staged state on failure, and wakes up the background outbox processor per <see cref="DbContext"/> after commit.
+/// restores staged state on save failure or explicit transaction rollback, and wakes up the background outbox processor
+/// per <see cref="DbContext"/> only after the enclosing transaction actually commits.
 /// </summary>
-public sealed class OutboxSaveChangesInterceptor : SaveChangesInterceptor
+public sealed class OutboxSaveChangesInterceptor : SaveChangesInterceptor, IDbTransactionInterceptor
 {
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
 
@@ -68,7 +70,7 @@ public sealed class OutboxSaveChangesInterceptor : SaveChangesInterceptor
     /// <inheritdoc />
     public override int SavedChanges(SaveChangesCompletedEventData eventData, int result)
     {
-        SignalIfCommitted(eventData.Context);
+        HandleSavedChanges(eventData.Context);
         return base.SavedChanges(eventData, result);
     }
 
@@ -78,7 +80,7 @@ public sealed class OutboxSaveChangesInterceptor : SaveChangesInterceptor
         int result,
         CancellationToken cancellationToken = default)
     {
-        SignalIfCommitted(eventData.Context);
+        HandleSavedChanges(eventData.Context);
         return base.SavedChangesAsync(eventData, result, cancellationToken);
     }
 
@@ -96,6 +98,38 @@ public sealed class OutboxSaveChangesInterceptor : SaveChangesInterceptor
     {
         RollbackStagedMessages(eventData.Context);
         return base.SaveChangesFailedAsync(eventData, cancellationToken);
+    }
+
+    /// <inheritdoc />
+    public void TransactionCommitted(DbTransaction transaction, TransactionEndEventData eventData)
+    {
+        CompleteExplicitTransaction(eventData.Context);
+    }
+
+    /// <inheritdoc />
+    public Task TransactionCommittedAsync(
+        DbTransaction transaction,
+        TransactionEndEventData eventData,
+        CancellationToken cancellationToken = default)
+    {
+        CompleteExplicitTransaction(eventData.Context);
+        return Task.CompletedTask;
+    }
+
+    /// <inheritdoc />
+    public void TransactionRolledBack(DbTransaction transaction, TransactionEndEventData eventData)
+    {
+        RollbackExplicitTransaction(eventData.Context);
+    }
+
+    /// <inheritdoc />
+    public Task TransactionRolledBackAsync(
+        DbTransaction transaction,
+        TransactionEndEventData eventData,
+        CancellationToken cancellationToken = default)
+    {
+        RollbackExplicitTransaction(eventData.Context);
+        return Task.CompletedTask;
     }
 
     private void StageOutboxMessages(DbContext context)
@@ -127,8 +161,6 @@ public sealed class OutboxSaveChangesInterceptor : SaveChangesInterceptor
                 var payload = JsonSerializer.Serialize(integrationEvent, eventType, SerializerOptions);
                 outboxMessages.Add(OutboxMessage.Create(eventName, payload, occurredAt));
             }
-
-            entity.ClearIntegrationEvents();
         }
 
         context.Set<OutboxMessage>().AddRange(outboxMessages);
@@ -137,24 +169,85 @@ public sealed class OutboxSaveChangesInterceptor : SaveChangesInterceptor
         state.HasPendingMessages = true;
         state.CurrentBatchSnapshots.AddRange(snapshots);
         state.CurrentBatchOutboxMessages.AddRange(outboxMessages);
+
+        // Clear entity integration events only after all payloads serialize and stage cleanly.
+        foreach (var entity in entitiesWithIntegrationEvents)
+        {
+            entity.ClearIntegrationEvents();
+        }
     }
 
-    private void SignalIfCommitted(DbContext? context)
+    private void HandleSavedChanges(DbContext? context)
     {
-        if (context is null || !_pendingStates.TryGetValue(context, out var state) || !state.HasPendingMessages)
+        if (context is null || !_pendingStates.TryGetValue(context, out var state))
         {
             return;
         }
 
-        // Only signal immediately when EF Core owns an implicit transaction; clear staged rollback snapshots on save success.
+        if (context.Database.CurrentTransaction is null)
+        {
+            state.CurrentBatchSnapshots.Clear();
+            state.CurrentBatchOutboxMessages.Clear();
+            state.TransactionSnapshots.Clear();
+            state.TransactionOutboxMessages.Clear();
+
+            if (state.HasPendingMessages)
+            {
+                state.HasPendingMessages = false;
+                _wakeupChannel.TrySignal();
+            }
+
+            return;
+        }
+
+        // Preserve staged snapshots until the explicit transaction actually commits or rolls back.
+        if (state.CurrentBatchSnapshots.Count > 0)
+        {
+            state.TransactionSnapshots.AddRange(state.CurrentBatchSnapshots);
+            state.CurrentBatchSnapshots.Clear();
+        }
+
+        if (state.CurrentBatchOutboxMessages.Count > 0)
+        {
+            state.TransactionOutboxMessages.AddRange(state.CurrentBatchOutboxMessages);
+            state.CurrentBatchOutboxMessages.Clear();
+        }
+    }
+
+    private void CompleteExplicitTransaction(DbContext? context)
+    {
+        if (context is null || !_pendingStates.TryGetValue(context, out var state))
+        {
+            return;
+        }
+
         state.CurrentBatchSnapshots.Clear();
         state.CurrentBatchOutboxMessages.Clear();
+        state.TransactionSnapshots.Clear();
+        state.TransactionOutboxMessages.Clear();
 
-        if (context.Database.CurrentTransaction is null)
+        if (state.HasPendingMessages)
         {
             state.HasPendingMessages = false;
             _wakeupChannel.TrySignal();
         }
+    }
+
+    internal void RollbackExplicitTransaction(DbContext? context)
+    {
+        if (context is null || !_pendingStates.TryGetValue(context, out var state))
+        {
+            return;
+        }
+
+        RestoreEntries(context, state.CurrentBatchOutboxMessages, state.CurrentBatchSnapshots);
+        RestoreEntries(context, state.TransactionOutboxMessages, state.TransactionSnapshots);
+
+        state.CurrentBatchSnapshots.Clear();
+        state.CurrentBatchOutboxMessages.Clear();
+        state.TransactionSnapshots.Clear();
+        state.TransactionOutboxMessages.Clear();
+        state.HasPendingMessages = false;
     }
 
     internal void RollbackStagedMessages(DbContext? context)
@@ -164,26 +257,34 @@ public sealed class OutboxSaveChangesInterceptor : SaveChangesInterceptor
             return;
         }
 
-        foreach (var message in state.CurrentBatchOutboxMessages)
+        RestoreEntries(context, state.CurrentBatchOutboxMessages, state.CurrentBatchSnapshots);
+
+        state.CurrentBatchSnapshots.Clear();
+        state.CurrentBatchOutboxMessages.Clear();
+
+        if (context.Database.CurrentTransaction is null && state.TransactionSnapshots.Count == 0)
+        {
+            state.HasPendingMessages = false;
+        }
+    }
+
+    private static void RestoreEntries(
+        DbContext context,
+        List<OutboxMessage> outboxMessages,
+        List<(Entity Entity, IReadOnlyList<IIntegrationEvent> Events)> snapshots)
+    {
+        foreach (var message in outboxMessages)
         {
             var entry = context.Entry(message);
-            if (entry.State == EntityState.Added)
+            if (entry.State != EntityState.Detached)
             {
                 entry.State = EntityState.Detached;
             }
         }
 
-        foreach (var (entity, events) in state.CurrentBatchSnapshots)
+        foreach (var (entity, events) in snapshots)
         {
             entity.RestoreIntegrationEvents(events);
-        }
-
-        state.CurrentBatchSnapshots.Clear();
-        state.CurrentBatchOutboxMessages.Clear();
-
-        if (context.Database.CurrentTransaction is null)
-        {
-            state.HasPendingMessages = false;
         }
     }
 
@@ -194,5 +295,9 @@ public sealed class OutboxSaveChangesInterceptor : SaveChangesInterceptor
         public List<(Entity Entity, IReadOnlyList<IIntegrationEvent> Events)> CurrentBatchSnapshots { get; } = [];
 
         public List<OutboxMessage> CurrentBatchOutboxMessages { get; } = [];
+
+        public List<(Entity Entity, IReadOnlyList<IIntegrationEvent> Events)> TransactionSnapshots { get; } = [];
+
+        public List<OutboxMessage> TransactionOutboxMessages { get; } = [];
     }
 }

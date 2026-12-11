@@ -51,19 +51,20 @@ docker compose ps
 | `Database:AutoMigrate` | `true` | 启动时自动执行 EF 迁移与种子同步 |
 | `OpenApi:Enabled` | `true` | 开启 `/openapi/v1.json` 与 Scalar UI |
 | `Redis:Enabled` | `false` | 默认使用内存缓存；开启 Redis 时需先启动 `redis` 容器 |
-| `JwtSettings:Secret` | 已内置本地测试密钥 | 生产环境会通过 `JwtSettingsValidator` 校验，严禁使用占位符 |
+| `JwtSettings:Secret` | 已内置本地测试密钥 | 非 Development 环境会通过 `JwtOptionsValidator` 校验，严禁使用占位符 |
 | 监听地址（`ApiHost` profile） | `https://localhost:57059`、`http://localhost:57060` | 见 `launchSettings.json` |
 
 ### 默认初始化账号（首次建库自动写入）
 
 当 `identity.users` 表为空时，[IdentityDataSeeder](../chakra_api/src/Modules/Identity/Chakra.Modules.Identity/Infrastructure/Seeding/IdentityDataSeeder.cs) 会自动创建内置角色（`super_admin`、`user`）、聚合菜单/权限并创建默认超级管理员：
 
-- **用户名**：`admin`（可通过配置 `Identity:SeedAdmin:Username` 覆盖）
-- **密码**：`Chakra@2026!`（可通过配置 `Identity:SeedAdmin:Password` 覆盖）
+- **`Development` 环境默认账号**：`admin` / `Chakra@2026!`（仅限本地 `Development` 兜底，可通过 `Identity:SeedAdmin:Username` / `Password` 覆盖）。
+- **非 `Development` 环境强约束**：严禁使用模板弱口令，必须显式设置 `Identity:SeedAdmin:Password`（非占位符），或设置 `Identity:SeedAdmin:Enabled=false` 跳过引导账号写入，否则启动与 `--migrate-only` 会直接 fail-fast。
 
 > 如需在非 `Development` 环境启动：
 > 1. 必须设置非占位符环境变量 `JwtSettings__Secret`（至少 32 个字符）和真实 `ConnectionStrings__DefaultConnection`。
-> 2. 默认 `Database:AutoMigrate` 为 `false`，请先运行 `--migrate-only` 完成建表。
+> 2. 必须配置非占位符 `Identity__SeedAdmin__Password`（或 `Identity__SeedAdmin__Enabled=false`）。
+> 3. 默认 `Database:AutoMigrate` 为 `false`，请先运行 `--migrate-only` 完成建表；若开启多副本部署（`Deployment:MultiReplica=true`），必须同时启用 `Redis:Enabled=true`。
 
 ---
 
@@ -168,5 +169,5 @@ dotnet test chakra_api/ChakraCore.slnx
 ## 8. 常见问题排查
 
 1. **启动报 PostgreSQL 连接失败**：确认 `docker compose up -d postgres` 已处于 `healthy` 状态，且本机 `5432` 端口未被其他 PostgreSQL 实例占用。
-2. **非 Development 环境启动报 `JwtSettings:Secret` 验证失败**：`appsettings.json` 中的 `CHANGE_ME_...` 为安全占位符，请通过环境变量 `JwtSettings__Secret` 传入真实密钥。
-3. **测试 `Dockerfile` 构建镜像时提示缺少项目文件**：当前 [chakra_api/Dockerfile](../chakra_api/Dockerfile) 尚未补充 Phase 2 新增的 `Chakra.Modules.Identity*.csproj` 拷贝语句，本地运行请优先使用“Docker 起数据库 + 本机 `dotnet run`”。
+2. **非 Development 环境启动报 `JwtSettings:Secret` 或 `Identity:SeedAdmin:Password` 验证失败**：生产环境禁止使用占位符或开发默认密码，请通过环境变量传入真实密钥与初始管理员密码。
+3. **Docker 镜像构建**：`chakra_api/Dockerfile` 已包含所有模块与契约项目，可在 `chakra_api` 目录下直接执行 `docker build -t chakracore-api .`。

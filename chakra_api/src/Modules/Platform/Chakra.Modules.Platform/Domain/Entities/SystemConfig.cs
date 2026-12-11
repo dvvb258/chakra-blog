@@ -70,7 +70,10 @@ public sealed class SystemConfig : AuditableEntity, IAggregateRoot
         config.AddIntegrationEvent(new SystemConfigUpdatedIntegrationEvent(
             config.Key,
             config.Group,
-            config.IsPublic));
+            config.IsPublic,
+            SystemConfigChangeType.Created,
+            config.Version,
+            config.Value));
 
         return config;
     }
@@ -89,7 +92,13 @@ public sealed class SystemConfig : AuditableEntity, IAggregateRoot
         Description = description?.Trim();
         IsPublic = isPublic;
 
-        AddIntegrationEvent(new SystemConfigUpdatedIntegrationEvent(Key, Group, IsPublic));
+        AddIntegrationEvent(new SystemConfigUpdatedIntegrationEvent(
+            Key,
+            Group,
+            IsPublic,
+            SystemConfigChangeType.Updated,
+            Version + 1,
+            Value));
     }
 
     /// <summary>
@@ -98,7 +107,13 @@ public sealed class SystemConfig : AuditableEntity, IAggregateRoot
     public override void SoftDelete()
     {
         base.SoftDelete();
-        AddIntegrationEvent(new SystemConfigUpdatedIntegrationEvent(Key, Group, IsPublic));
+        AddIntegrationEvent(new SystemConfigUpdatedIntegrationEvent(
+            Key,
+            Group,
+            IsPublic,
+            SystemConfigChangeType.Deleted,
+            Version + 1,
+            null));
     }
 
     private static string NormalizeKey(string key)

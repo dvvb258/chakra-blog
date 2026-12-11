@@ -48,8 +48,11 @@ public sealed class AuthController(ISender sender, ICurrentUser currentUser) : B
     public async Task<IActionResult> Refresh([FromBody] RefreshTokenBody body, CancellationToken cancellationToken)
         => FromResult(await sender.Send(new RefreshTokenCommand(body.RefreshToken), cancellationToken));
 
-    /// <summary>Logs out the current user and revokes active tokens.</summary>
-    /// <param name="body">Optional refresh token payload to revoke a specific session.</param>
+    /// <summary>
+    /// Logs out the current user. Providing <c>refreshToken</c> revokes only that session family;
+    /// omitting it revokes all active refresh tokens and invalidates all active access tokens across devices.
+    /// </summary>
+    /// <param name="body">Optional refresh token payload to revoke a single session.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     /// <returns>Empty success envelope.</returns>
     [HttpPost("logout")]

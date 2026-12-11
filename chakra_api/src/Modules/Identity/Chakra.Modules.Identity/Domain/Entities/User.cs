@@ -79,7 +79,7 @@ public sealed class User : AuditableEntity, IAggregateRoot
             Avatar = normalizedAvatar,
             IsActive = true,
             IsSuperAdmin = isSuperAdmin,
-            TokenValidAfter = utcNow,
+            TokenValidAfter = TruncateToMilliseconds(utcNow),
         };
 
         user.AddIntegrationEvent(new UserCreatedIntegrationEvent(user.Id, user.Username, user.Nickname));
@@ -112,7 +112,22 @@ public sealed class User : AuditableEntity, IAggregateRoot
         }
 
         PasswordHash = newPasswordHash;
-        TokenValidAfter = utcNow;
+        TokenValidAfter = TruncateToMilliseconds(utcNow);
+    }
+
+    /// <summary>
+    /// Upgrades the stored password hash in place (e.g., when PBKDF2 iteration count increases)
+    /// without invalidating active sessions.
+    /// </summary>
+    /// <param name="rehashedPassword">Upgraded password hash.</param>
+    public void UpgradePasswordHash(string rehashedPassword)
+    {
+        if (string.IsNullOrWhiteSpace(rehashedPassword))
+        {
+            throw new DomainException("Password hash must not be empty.", "IDENTITY.INVALID_PASSWORD");
+        }
+
+        PasswordHash = rehashedPassword;
     }
 
     /// <summary>
@@ -130,7 +145,7 @@ public sealed class User : AuditableEntity, IAggregateRoot
         IsActive = isActive;
         if (!isActive)
         {
-            TokenValidAfter = utcNow;
+            TokenValidAfter = TruncateToMilliseconds(utcNow);
             AddIntegrationEvent(new UserDisabledIntegrationEvent(Id, Username));
         }
     }
@@ -150,7 +165,7 @@ public sealed class User : AuditableEntity, IAggregateRoot
     /// <param name="utcNow">Current UTC timestamp.</param>
     public void InvalidateTokens(DateTimeOffset utcNow)
     {
-        TokenValidAfter = utcNow;
+        TokenValidAfter = TruncateToMilliseconds(utcNow);
     }
 
     /// <summary>
@@ -165,10 +180,13 @@ public sealed class User : AuditableEntity, IAggregateRoot
         }
 
         IsActive = false;
-        TokenValidAfter = utcNow;
+        TokenValidAfter = TruncateToMilliseconds(utcNow);
         SoftDelete();
         AddIntegrationEvent(new UserDeletedIntegrationEvent(Id, Username));
     }
+
+    private static DateTimeOffset TruncateToMilliseconds(DateTimeOffset value)
+        => DateTimeOffset.FromUnixTimeMilliseconds(value.ToUnixTimeMilliseconds());
 
     private static string NormalizeUsername(string username)
     {

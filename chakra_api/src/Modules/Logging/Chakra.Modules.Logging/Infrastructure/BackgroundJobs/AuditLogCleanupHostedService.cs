@@ -1,7 +1,5 @@
-using System.Data.Common;
 using Chakra.BuildingBlocks.Core.Abstractions;
 using Chakra.BuildingBlocks.Data.Dapper;
-using Dapper;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
@@ -48,22 +46,28 @@ public sealed class AuditLogCleanupHostedService : BackgroundService
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(CleanupInterval);
+        await RunSafeCleanupAsync(stoppingToken);
 
+        using var timer = new PeriodicTimer(CleanupInterval);
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
-            try
-            {
-                await CleanupOnceAsync(stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Audit log retention cleanup failed.");
-            }
+            await RunSafeCleanupAsync(stoppingToken);
+        }
+    }
+
+    private async Task RunSafeCleanupAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            await CleanupOnceAsync(stoppingToken);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Graceful shutdown.
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Audit log retention cleanup failed.");
         }
     }
 
@@ -88,24 +92,12 @@ public sealed class AuditLogCleanupHostedService : BackgroundService
             );
             """;
 
-        await using var connection = (DbConnection)_connectionFactory.CreateConnection();
-        await connection.OpenAsync(cancellationToken);
-
-        var totalDeleted = 0;
-        while (!cancellationToken.IsCancellationRequested)
-        {
-            var deleted = await connection.ExecuteAsync(
-                new CommandDefinition(
-                    sql,
-                    new { cutoffUtc, batchSize = deleteBatchSize },
-                    cancellationToken: cancellationToken));
-
-            totalDeleted += deleted;
-            if (deleted < deleteBatchSize)
-            {
-                break;
-            }
-        }
+        var totalDeleted = await BatchedCleanupHelper.DeleteInBatchesAsync(
+            _connectionFactory,
+            sql,
+            new { cutoffUtc, batchSize = deleteBatchSize },
+            deleteBatchSize,
+            cancellationToken);
 
         if (totalDeleted > 0)
         {

@@ -2,6 +2,7 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Security.Cryptography;
 using System.Text;
+using Chakra.BuildingBlocks.Core.Options;
 using Chakra.Modules.Identity.Application.Abstractions;
 using Chakra.Modules.Identity.Domain.Entities;
 using Microsoft.Extensions.Options;
@@ -15,7 +16,7 @@ namespace Chakra.Modules.Identity.Infrastructure.Services;
 /// </summary>
 public sealed class JwtTokenService : ITokenService
 {
-    private readonly IdentityJwtOptions _options;
+    private readonly JwtOptions _options;
     private readonly TimeProvider _timeProvider;
     private readonly SigningCredentials _signingCredentials;
 
@@ -24,7 +25,7 @@ public sealed class JwtTokenService : ITokenService
     /// </summary>
     /// <param name="options">JWT configuration options.</param>
     /// <param name="timeProvider">UTC time provider.</param>
-    public JwtTokenService(IOptions<IdentityJwtOptions> options, TimeProvider timeProvider)
+    public JwtTokenService(IOptions<JwtOptions> options, TimeProvider timeProvider)
     {
         _options = options.Value;
         _timeProvider = timeProvider;

@@ -22,7 +22,7 @@
    - **CQRS 中介者**：严格锁定 **`MediatR 12.5.0`**（Apache-2.0），规避 v13+ 商业许可风险。
    - **测试断言库**：锁定 **`FluentAssertions 7.x`**（Apache-2.0）或使用 **`Shouldly`**（MIT）。
    - **依赖防护**：建议在 `.github/dependabot.yml` 中配置 `ignore` 规则，屏蔽 `MediatR >= 13.0` 等商业主版本自动升级 PR。
-3. **多 Schema 物理隔离**：每个模块独占一个 PostgreSQL Schema（`platform`、`logging`、`identity`、`<biz>`），严禁跨 Schema 随意 Join 或外键关联。
+3. **多 Schema 逻辑隔离**：每个模块独占一个 PostgreSQL Schema（`platform`、`logging`、`identity`、`<biz>`），严禁跨 Schema 随意 Join 或跨 Schema 外键关联；同 Schema 内部使用 `DeleteBehavior.Restrict` 外键保证引用完整性。
 4. **单一事实来源（Code First）**：采用 **EF Core Code First Migrations** 管理表结构，每个模块维护独立的迁移历史表（`<schema>.__ef_migrations_history`），杜绝 C# 实体与手写 SQL 不同步。
 5. **可靠异步事件（自研轻量 Outbox）**：区分进程内领域事件（`IDomainEvent`）与跨模块集成事件（`IIntegrationEvent`）；集成事件在 `SaveChangesAsync` 同事务内写入 `platform.outbox_messages`，提交后通过 `Channel<bool>` 唤醒后台线程，采用**短事务租约抢占（`FOR UPDATE SKIP LOCKED`）**异步可靠投递。
 6. **全链路 UTC + `TimeProvider`**：后端统一注入 .NET 原生 `TimeProvider` 获取 UTC 时间（禁止直接调用 `DateTime.Now` / `DateTime.UtcNow`），API 统一输出 ISO-8601 UTC 字符串，前端负责本地时区转换。
@@ -79,9 +79,9 @@ chakra-blog/
     │   │   │   └── Chakra.Modules.Platform/           # OwnsOutboxTable=true, OutboxProcessorHostedService, system_configs CRUD
     │   │   ├── Logging/                           # [Order = 20, Schema = logging] 纯消费型模块（无 .Contracts）
     │   │   │   └── Chakra.Modules.Logging/            # ChannelAuditLogQueue, AuditLogWriter/Cleanup HostedService, 审计查询
-    │   │   ├── Identity/                          # [Order = 30, Schema = identity] 【Phase 2 待落地】
+    │   │   ├── Identity/                          # [Order = 30, Schema = identity] 【已落地】
     │   │   │   ├── Chakra.Modules.Identity.Contracts/ # UserCreated/Deleted/Disabled 事件, IUserLookupService
-    │   │   │   └── Chakra.Modules.Identity/           # JWT/RefreshToken 轮转, RBAC 用户/角色/菜单/权限, IPermissionChecker, IUserAccessValidator
+    │   │   │   └── Chakra.Modules.Identity/           # JWT/RefreshToken 原子轮转, RBAC 用户/角色/菜单/权限, IPermissionChecker, IUserAccessValidator
     │   │   └── <Business>/                        # [Order >= 100, Schema = <business>] 可插拔业务模块
     │   │       ├── Chakra.Modules.<Business>.Contracts/
     │   │       └── Chakra.Modules.<Business>/
@@ -91,8 +91,8 @@ chakra-blog/
     │
     └── tests/
         ├── Chakra.Tests.Architecture/             # NetArchTest 架构红线守卫（CI 必跑）
-        ├── Chakra.Tests.Unit/                     # 底座核心、管道、安全工具单测（EF InMemory）
-        └── Chakra.Tests.Integration/              # 【Phase 3 待新增】WebApplicationFactory + Testcontainers(PostgreSQL)
+        ├── Chakra.Tests.Unit/                     # 底座核心、管道、安全工具与 Identity 单测（EF InMemory）
+        └── Chakra.Tests.Integration/              # WebApplicationFactory + Testcontainers(PostgreSQL) 真实库端到端集成测试
 ```
 
 ---
@@ -191,9 +191,9 @@ public interface IWebChakraModule : IChakraModule
 
 ---
 
-## 5. 单个模块内部代码放置规范（四层文件夹 + 单文件切片）
+## 5. 单个模块内部代码放置规范（四目录 + 务实垂直切片）
 
-每个模块保持 **1 个实现项目 + 按需 1 个 `.Contracts` 项目**（纯消费型模块如 `Logging` 可省略 `.Contracts`）。实现项目内部使用**经典四层目录 + 单文件垂直切片**（不拆多余 `Repositories/`、`IUnitOfWork`、`Service` 接口或 AutoMapper）：
+每个模块保持 **1 个实现项目 + 按需 1 个 `.Contracts` 项目**（纯消费型模块如 `Logging` 可省略 `.Contracts`）。实现项目内部采用**务实垂直切片**组织代码（按职责归入四目录，不拆多余 `Repositories/`、`IUnitOfWork`、`Service` 接口或 AutoMapper；允许 `Application` Handler 直接使用本模块 `ModuleDbContext` 或 `IDbConnectionFactory + Dapper`）：
 
 ```text
 Chakra.Modules.<Name>/
@@ -231,24 +231,24 @@ Chakra.Modules.<Name>/
 ## 6. 核心三模块设计与边界
 
 ### 6.1 `Modules.Platform`（`Order = 10`, Schema: `platform`，不可移除底座模块）
-- `platform.outbox_messages`：`PlatformDbContext` 重写 `OwnsOutboxTable => true`，唯一负责建表迁移。字段：`id`, `event_name`, `payload` (`jsonb`), `occurred_at`, `status`, `locked_until`, `processed_at`, `retry_count`, `next_retry_at`, `last_error`。
+- `platform.outbox_messages`：`PlatformDbContext` 重写 `OwnsOutboxTable => true`，唯一负责建表迁移。字段：`id`, `event_name`, `payload` (`jsonb`), `occurred_at`, `status`, `locked_until`, `lease_token`, `processed_at`, `retry_count`, `next_retry_at`, `last_error`；包含 `Pending/Processing` 与 `Processed` 两组局部过滤索引。
 - `platform.system_configs`：轻量 KV 系统参数表（`key`, `value`, `group`, `description`, `is_public` + 审计/软删/并发字段），对外提供只读契约 `IConfigReader`。
-- 后台任务：`OutboxProcessorHostedService`（监听 `OutboxWakeupChannel` + 5 秒兜底轮询，三段式短事务消费）。
+- 后台任务：`OutboxProcessorHostedService`（监听 `OutboxWakeupChannel` + `OutboxOptions` 兜底轮询，逐条短事务抢占租约、携带 `lease_token` 防脑裂、停机主动释放未完成租约）与 `OutboxCleanupHostedService`（定期分批清理过期 `Processed` 与 `DeadLetter` 消息）。
 
 ### 6.2 `Modules.Logging`（`Order = 20`, Schema: `logging`）
 - `logging.audit_logs`：统一承载 `AuditLogBehavior` 记录的操作审计与 `GlobalExceptionHandler` 上报的未处理异常详情（**不再单拆 `exception_logs` 表**），字段包括 `trace_id`, `user_id`, `username`, `action`, `resource`, `request_payload`, `is_success`, `error_code`, `error_message`, `details`, `duration_ms`, `ip_address`, `occurred_at`。
 - 实现 `IAuditLogQueue`（`ChannelAuditLogQueue`，有界队列非阻塞入队，队满丢弃并限频记录 Warning）+ `AuditLogWriterHostedService`（每秒批量写库，优雅停机时排空队列）+ `AuditLogCleanupHostedService`（基于 `IDistributedLock` 互斥清理过期日志）。
 
-### 6.3 `Modules.Identity`（`Order = 30`, Schema: `identity`，【Phase 2 待落地】）
+### 6.3 `Modules.Identity`（`Order = 30`, Schema: `identity`，【已落地】）
 - **最小用户模型（严禁塞入行业业务字段）**：
   - `identity.users`：`id`, `username`, `password_hash`, `nickname`, `email`, `avatar`, `is_active`, `is_super_admin`, `token_valid_after` + 审计/软删/乐观锁字段。
-  - `identity.refresh_tokens`：支持 Token 轮转与复用检测（`token_hash`, `user_id`, `family_id`, `expires_at`, `revoked_at`, `replaced_by_token_hash`）。
-  - `identity.roles`、`identity.user_roles`：RBAC 角色与绑定。
-  - `identity.menus`、`identity.role_menus`：目录/页面/按钮三级菜单树，包含 `code`（幂等种子唯一键）、`parent_id`、`path`、`component`、`icon`、`permission_code`、`sort_order`。
+  - `identity.refresh_tokens`：支持基于 `(family_id) WHERE revoked_at IS NULL` 部分唯一索引与原子更新的 Token 轮转与 per-session 复用检测（`token_hash`, `user_id`, `family_id`, `expires_at`, `revoked_at`, `replaced_by_token_hash`, `version`），搭配 `RefreshTokenCleanupHostedService` 定期清理。
+  - `identity.roles`、`identity.user_roles`：RBAC 角色与绑定（同 Schema 内均配置 `DeleteBehavior.Restrict` 外键，内置 `super_admin` 与系统角色受锁保护，仅 `User.IsSuperAdmin` 为唯一超管事实源，并基于分布式锁保护最后一名活跃超管）。
+  - `identity.menus`、`identity.role_menus`：目录/页面/按钮三级菜单树，包含 `code`（幂等种子唯一键）、`parent_id`、`path`、`component`、`icon`、`permission_code`、`sort_order`；更新时做祖先环检测、树构建做 `visited`/深度保护并校验 `permission_code`。
   - `identity.role_permissions`：角色绑定的权限码集合。
-- **底座核心服务实现（强制走缓存 + 主动失效）**：
-  - `IPermissionChecker`：按 `userId` 缓存有效权限码集合及超级管理员标记，角色或授权变更时主动失效相关用户缓存。
-  - `IUserAccessValidator`：按 `userId` 缓存 `{ isActive, tokenValidAfter }`，禁用用户/改密/强制登出时更新 `token_valid_after` 并立即删缓存。
+- **底座核心服务实现（缓存 + 主动失效）**：
+  - `IPermissionChecker`：按 `userId` 缓存有效权限码集合及 `User.IsSuperAdmin` 通配符标记（单一超管事实来源），角色或授权变更时在 `SaveChangesAsync` 提交后主动失效相关用户缓存。
+  - `IUserAccessValidator`：按 `userId` 缓存 `{ isActive, tokenValidAfter }`；启用 `Redis:Enabled=true` 时绕过进程本地 L1 直读 Redis L2（`Deployment:MultiReplica=true` 启动期强制要求启用 Redis），禁用用户/改密/全端登出时推进 `token_valid_after`（毫秒对齐）并立即删缓存。
 - **用户信息扩展策略**：
   - 非侵入扩展：业务模块自建 `<biz>.user_profiles`，通过 `user_id` 关联并订阅 `Identity.Contracts` 中的 `UserCreatedIntegrationEvent` / `UserDeletedIntegrationEvent`。
   - 模板二开：直接扩展 `User` 实体并重新生成一次 Migration。
@@ -298,9 +298,10 @@ SaveChangesAsync() 触发
 
 - **MediatR 12.5.0 管道**：`Controller → ValidationBehavior → AuditLogBehavior → Handler`。
 - **Outbox 消费（At-Least-Once，消费端必须幂等）**：
-  1. **短事务 1（抢占租约）**：`WITH claimed AS (... LIMIT 20 FOR UPDATE SKIP LOCKED) UPDATE ... SET status='Processing', locked_until=@lockedUntil RETURNING ...` 立刻提交释放行锁（同时回收超时 `locked_until < @utcNow` 的僵尸消息）。
-  2. **事务外派发**：`IntegrationEventRegistry.ResolveType(eventName)` 反序列化并 `IPublisher.Publish`。
-  3. **短事务 2（回写状态）**：成功置 `Processed`；失败按指数退避重置 `Pending`，超过 5 次转 `DeadLetter`。
+  1. **短事务 1（逐条抢占租约）**：`WITH claimed AS (... WHERE status='Pending' AND next_retry_at <= now() ORDER BY occurred_at, id LIMIT 1 FOR UPDATE SKIP LOCKED) UPDATE ... SET status='Processing', locked_until=now()+@leaseDuration, lease_token=@leaseToken RETURNING ...` 立刻提交释放行锁（同时基于数据库 `now()` 回收超时僵尸消息并递增 `retry_count`）。
+  2. **事务外派发**：`IntegrationEventRegistry.ResolveType(eventName)` 反序列化并由 `IPublisher.Publish` 进程内派发；停机取消时主动释放未完成的租约。
+  3. **短事务 2（围栏回写状态）**：所有完成/失败更新均带 `WHERE id = @id AND lease_token = @leaseToken AND status = 'Processing'`；成功置 `Processed`；失败按指数退避重置 `Pending`，超过 `OutboxOptions.MaxRetries`（默认 5）转 `DeadLetter`。
+  - **显式事务挂钩**：`OutboxSaveChangesInterceptor` 同时实现 `IDbTransactionInterceptor`，显式事务真正提交后才唤醒后台线程，回滚时恢复实体事件并分离整批暂存/已跟踪 `OutboxMessage`。
 
 ---
 
@@ -316,7 +317,7 @@ SaveChangesAsync() 触发
 6. `UseExceptionHandler()`（`GlobalExceptionHandler`）
 7. `UseRateLimiter()`（按 IP 限流敏感认证接口，429 返回 `ApiResult`）
 8. `UseAuthentication()`（JWT Bearer + `OnTokenValidated` 实时校验 `IUserAccessValidator`，401/403 返回 `ApiResult`）
-9. `UseAuthorization()`（`PermissionPolicyProvider` + `PermissionAuthorizationHandler`）
+9. `UseAuthorization()`（全局 `FallbackPolicy` 默认 `RequireAuthenticatedUser`，结合 `PermissionPolicyProvider` + `PermissionAuthorizationHandler`；匿名端点须显式 `[AllowAnonymous]`）
 10. `MapControllers()` / 模块 `MapEndpoints()` / `/health/live` & `/health/ready` / OpenAPI + Scalar
 
 ### 8.2 工程能力与本地 DX
@@ -343,7 +344,7 @@ SaveChangesAsync() 触发
 | **多租户（Multi-Tenancy）** | 会使所有 Dapper SQL、全局过滤器、缓存 Key 与局部唯一索引复杂度翻倍 | 确有 SaaS 需求时再以 `ITenantContext` + 拦截器独立演进 |
 | **行级数据权限（DataScope）** | 强绑定组织架构与业务语义 | 作为独立业务模块 `Modules.Organization` 按需接入 |
 | **重型调度框架（Hangfire/Quartz）** | 引入大量调度表和运维负担 | 底座仅靠 `BackgroundService` + `IDistributedLock`；复杂 Cron 留作按需引入 |
-| **外部 MQ（RabbitMQ/Kafka）** | 单体阶段属于过度设计 | Outbox 已解耦持久化与派发，拆微服务时替换投递器即可 |
+| **外部 MQ（RabbitMQ/Kafka）** | 单体阶段属于过度设计 | Outbox 已解耦持久化与派发，当前通过 MediatR `IPublisher` 进程内派发，拆微服务时替换为外部 MQ 投递器即可 |
 | **后端多语言翻译表** | 维护成本高且拖慢查询 | 坚持 `ErrorCode` + 前端国际化映射方案 |
 
 ---
@@ -412,6 +413,7 @@ SaveChangesAsync() 触发
 - [x] 实现汇聚所有 `IPermissionDefinitionProvider` + `IMenuSeedProvider` 的启动期幂等同步 Seeder（不覆盖管理员在后台手动修改的菜单标题与排序）及默认超管初始化。
 - [x] 实现用户/角色/菜单/权限管理 API（全量标注 `[RequirePermission]`）。
 
-#### Phase 3：真实数据库集成测试与运营文档
-- [ ] 新增 `Chakra.Tests.Integration`（`WebApplicationFactory` + `Testcontainers` PostgreSQL），覆盖真实 PG 迁移、并发 `23505` 冲突、`FOR UPDATE SKIP LOCKED` Outbox 派发、`PgDistributedLock`、Dapper 分页、以及“超管登录 → 查动态菜单 → 授权 → 禁用用户旧 Token 立即 401 → 审计入库”端到端闭环。
-- [ ] 根据架构决策补充运维部署指南（多副本 Redis Backplane、Snowflake `WorkerId`（`0..31`）分配/自动租约、共享存储/S3 接入、PgBouncer 直连端口说明及独立 `--migrate-only` Job 示例）。
+#### Phase 3：底座加固与真实数据库集成测试
+- [x] `v1.1` 安全与可靠性加固：单一超管权威（`User.IsSuperAdmin`）+ 分布式锁保护最后超管、系统角色锁定与差集绑定同步、非 Development 弱口令 fail-fast 与种子完整性校验、严格 PUT DTO 语义、Refresh Token 原子轮转与清理任务、单端登出语义修正、Identity 同 Schema 外键与 `23503` 冲突映射、菜单深度/成环检测、Outbox 逐条租约围栏 / `Processed` 索引 / 显式事务拦截器、`FallbackPolicy`、统一 `JwtOptions` 与 `ModuleCompositionValidator`、修复 `Dockerfile`。
+- [x] 新增 `Chakra.Tests.Integration`（`WebApplicationFactory` + `Testcontainers` PostgreSQL），覆盖真实 PG 迁移、并发 `23505` / `23503` 冲突、并发 Refresh Token 轮转、Outbox 逐条租约与停机/超时回收、Dapper 分页、以及“超管登录 → 查动态菜单 → 授权 → 禁用用户旧 Token 立即 401 → 审计入库”端到端闭环（无 Docker 本机开发可用 `--filter "Category!=Integration"`，CI/Docker 环境全量运行）。
+- [ ] 部署边界与后续演进：当前内置 `FixedWindow` 限流与 `LocalFileStorageService` 面向单副本；多副本部署需开启 `Deployment:MultiReplica=true`（强校验 `Redis:Enabled=true` 与显式 `Snowflake:WorkerId`），并配合网关/Redis 限流与共享对象存储（S3/MinIO）；按需补充 `Modules.Sample` 标准业务模板与 CI 工作流。

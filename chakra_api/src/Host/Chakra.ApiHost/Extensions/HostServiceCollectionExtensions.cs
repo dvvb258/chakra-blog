@@ -2,12 +2,14 @@ using System.IdentityModel.Tokens.Jwt;
 using System.Security.Claims;
 using System.Text;
 using System.Threading.RateLimiting;
-using Chakra.ApiHost.Configuration;
 using Chakra.BuildingBlocks.Core.Abstractions;
 using Chakra.BuildingBlocks.Core.Application.Results;
+using Chakra.BuildingBlocks.Core.Common;
 using Chakra.BuildingBlocks.Core.Domain;
+using Chakra.BuildingBlocks.Core.Options;
 using Chakra.BuildingBlocks.Web.Middleware;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
+using Microsoft.AspNetCore.Authorization;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
@@ -42,12 +44,12 @@ public static class HostServiceCollectionExtensions
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
-        services.AddOptions<JwtSettings>()
-            .Bind(configuration.GetSection(JwtSettings.SectionName))
+        services.AddOptions<JwtOptions>()
+            .Bind(configuration.GetSection(JwtOptions.SectionName))
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
-        services.AddSingleton<IValidateOptions<JwtSettings>, JwtSettingsValidator>();
+        services.AddSingleton<IValidateOptions<JwtOptions>, JwtOptionsValidator>();
         return services;
     }
 
@@ -92,10 +94,14 @@ public static class HostServiceCollectionExtensions
         this IServiceCollection services,
         IConfiguration configuration)
     {
-        var jwtSettings = configuration.GetSection(JwtSettings.SectionName).Get<JwtSettings>() ?? new JwtSettings();
-        var signingKey = string.IsNullOrEmpty(jwtSettings.Secret)
-            ? new SymmetricSecurityKey(new byte[32])
-            : new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.Secret));
+        var jwtSettings = configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
+        if (ConfigurationSecrets.IsPlaceholder(jwtSettings.Secret) || jwtSettings.Secret.Length < 32)
+        {
+            throw new InvalidOperationException(
+                "JwtSettings:Secret must be configured with a non-placeholder key of at least 32 characters.");
+        }
+
+        var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.Secret));
 
         services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
             .AddJwtBearer(options =>
@@ -192,7 +198,10 @@ public static class HostServiceCollectionExtensions
                 };
             });
 
-        services.AddAuthorization();
+        services.AddAuthorizationBuilder()
+            .SetFallbackPolicy(new AuthorizationPolicyBuilder()
+                .RequireAuthenticatedUser()
+                .Build());
         return services;
     }
 
@@ -208,6 +217,12 @@ public static class HostServiceCollectionExtensions
             options.RejectionStatusCode = StatusCodes.Status429TooManyRequests;
             options.OnRejected = async (context, cancellationToken) =>
             {
+                if (context.Lease.TryGetMetadata(MetadataName.RetryAfter, out var retryAfter))
+                {
+                    context.HttpContext.Response.Headers.RetryAfter =
+                        Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
+                }
+
                 var traceId = context.HttpContext.Items[TraceContextMiddleware.TraceIdItemKey] as string
                     ?? context.HttpContext.TraceIdentifier;
                 var timeProvider = context.HttpContext.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;

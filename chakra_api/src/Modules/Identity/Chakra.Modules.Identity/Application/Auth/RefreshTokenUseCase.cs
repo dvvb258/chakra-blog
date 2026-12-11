@@ -1,5 +1,6 @@
 using Chakra.BuildingBlocks.Core.Application.CQRS;
 using Chakra.BuildingBlocks.Core.Application.Results;
+using Chakra.BuildingBlocks.Core.Exceptions;
 using Chakra.Modules.Identity.Application.Abstractions;
 using Chakra.Modules.Identity.Contracts;
 using Chakra.Modules.Identity.Domain.Entities;
@@ -28,8 +29,9 @@ public sealed class RefreshTokenCommandValidator : AbstractValidator<RefreshToke
 }
 
 /// <summary>
-/// Handles <see cref="RefreshTokenCommand"/> with refresh token rotation and token-family reuse detection.
-/// Reusing an already-revoked token immediately invalidates the entire token family and active access tokens.
+/// Handles <see cref="RefreshTokenCommand"/> with atomic refresh token rotation and token-family reuse detection.
+/// Reusing an already-revoked token (or losing a concurrent rotation race) immediately invalidates the entire token family
+/// and active access tokens.
 /// </summary>
 public sealed class RefreshTokenHandler(
     IdentityDbContext dbContext,
@@ -54,31 +56,9 @@ public sealed class RefreshTokenHandler(
 
         var utcNow = timeProvider.GetUtcNow();
 
-        // Reuse detection: if a previously rotated or revoked token is presented again, revoke the entire family.
         if (existing.IsRevoked)
         {
-            var familyTokens = await dbContext.RefreshTokens
-                .Where(rt => rt.FamilyId == existing.FamilyId && rt.RevokedAt == null)
-                .ToListAsync(cancellationToken);
-
-            foreach (var familyToken in familyTokens)
-            {
-                familyToken.Revoke(utcNow, "Refresh token reuse detected");
-            }
-
-            var compromisedUser = await dbContext.Users
-                .FirstOrDefaultAsync(u => u.Id == existing.UserId, cancellationToken);
-            if (compromisedUser is not null)
-            {
-                compromisedUser.InvalidateTokens(utcNow);
-            }
-
-            await dbContext.SaveChangesAsync(cancellationToken);
-            await cacheInvalidator.InvalidateUserAccessAsync(existing.UserId, cancellationToken);
-
-            return Result<LoginResponse>.Unauthorized(
-                "IDENTITY.REFRESH_TOKEN_REUSED",
-                "Refresh token reuse detected; session has been revoked.");
+            return await HandleTokenReuseAsync(existing.FamilyId, existing.UserId, utcNow, cancellationToken);
         }
 
         if (existing.ExpiresAt <= utcNow)
@@ -92,6 +72,7 @@ public sealed class RefreshTokenHandler(
         }
 
         var user = await dbContext.Users
+            .AsNoTracking()
             .FirstOrDefaultAsync(u => u.Id == existing.UserId, cancellationToken);
 
         if (user is null)
@@ -116,16 +97,52 @@ public sealed class RefreshTokenHandler(
             .ToListAsync(cancellationToken);
 
         var newPair = tokenService.GenerateTokenPair(user, roleCodes);
-        existing.Revoke(utcNow, "Rotated", newPair.RefreshTokenHash);
-
-        dbContext.RefreshTokens.Add(RefreshToken.Create(
+        var replacement = RefreshToken.Create(
             user.Id,
             existing.FamilyId,
             newPair.RefreshTokenHash,
             newPair.RefreshTokenExpiresAt,
-            utcNow));
+            utcNow);
 
-        await dbContext.SaveChangesAsync(cancellationToken);
+        if (dbContext.Database.IsRelational())
+        {
+            await using var transaction = await dbContext.Database.BeginTransactionAsync(cancellationToken);
+
+            var claimedCount = await dbContext.RefreshTokens
+                .Where(rt => rt.Id == existing.Id && rt.RevokedAt == null && rt.ExpiresAt > utcNow)
+                .ExecuteUpdateAsync(
+                    setters => setters
+                        .SetProperty(rt => rt.RevokedAt, utcNow)
+                        .SetProperty(rt => rt.RevokeReason, "Rotated")
+                        .SetProperty(rt => rt.ReplacedByTokenHash, newPair.RefreshTokenHash)
+                        .SetProperty(rt => rt.Version, rt => rt.Version + 1),
+                    cancellationToken);
+
+            if (claimedCount != 1)
+            {
+                await transaction.RollbackAsync(cancellationToken);
+                dbContext.ChangeTracker.Clear();
+                return await HandleTokenReuseAsync(existing.FamilyId, existing.UserId, utcNow, cancellationToken);
+            }
+
+            dbContext.RefreshTokens.Add(replacement);
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await transaction.CommitAsync(cancellationToken);
+        }
+        else
+        {
+            try
+            {
+                existing.Revoke(utcNow, "Rotated", newPair.RefreshTokenHash);
+                dbContext.RefreshTokens.Add(replacement);
+                await dbContext.SaveChangesAsync(cancellationToken);
+            }
+            catch (ConcurrencyException)
+            {
+                dbContext.ChangeTracker.Clear();
+                return await HandleTokenReuseAsync(existing.FamilyId, existing.UserId, utcNow, cancellationToken);
+            }
+        }
 
         return Result.Success(new LoginResponse(
             newPair.AccessToken,
@@ -133,5 +150,35 @@ public sealed class RefreshTokenHandler(
             newPair.RawRefreshToken,
             newPair.RefreshTokenExpiresAt,
             new UserSummaryDto(user.Id, user.Username, user.Nickname, user.Email, user.Avatar, user.IsActive)));
+    }
+
+    private async Task<Result<LoginResponse>> HandleTokenReuseAsync(
+        long familyId,
+        long userId,
+        DateTimeOffset utcNow,
+        CancellationToken cancellationToken)
+    {
+        var familyTokens = await dbContext.RefreshTokens
+            .Where(rt => rt.FamilyId == familyId && rt.RevokedAt == null)
+            .ToListAsync(cancellationToken);
+
+        foreach (var familyToken in familyTokens)
+        {
+            familyToken.Revoke(utcNow, "Refresh token reuse detected");
+        }
+
+        var compromisedUser = await dbContext.Users
+            .FirstOrDefaultAsync(u => u.Id == userId, cancellationToken);
+        if (compromisedUser is not null)
+        {
+            compromisedUser.InvalidateTokens(utcNow);
+        }
+
+        await dbContext.SaveChangesAsync(cancellationToken);
+        await cacheInvalidator.InvalidateUserAccessAsync(userId, cancellationToken);
+
+        return Result<LoginResponse>.Unauthorized(
+            "IDENTITY.REFRESH_TOKEN_REUSED",
+            "Refresh token reuse detected; session has been revoked.");
     }
 }

@@ -1,3 +1,4 @@
+using Chakra.BuildingBlocks.Core.Abstractions;
 using Chakra.BuildingBlocks.Core.Application.CQRS;
 using Chakra.BuildingBlocks.Core.Application.Results;
 using Chakra.BuildingBlocks.Core.Common;
@@ -52,12 +53,26 @@ public sealed class CreateUserCommandValidator : AbstractValidator<CreateUserCom
 public sealed class CreateUserHandler(
     IdentityDbContext dbContext,
     IPasswordHasher passwordHasher,
+    ICurrentUser currentUser,
+    IPermissionChecker permissionChecker,
     TimeProvider timeProvider)
     : ICommandHandler<CreateUserCommand, Result<UserSummaryDto>>
 {
     /// <inheritdoc />
     public async Task<Result<UserSummaryDto>> Handle(CreateUserCommand request, CancellationToken cancellationToken)
     {
+        var callerPerms = await IdentityAuthorityGuard.GetCallerPermissionsAsync(
+            currentUser,
+            permissionChecker,
+            cancellationToken);
+
+        if (request.IsSuperAdmin && !IdentityAuthorityGuard.CanManageSuperAdmins(callerPerms))
+        {
+            return Result<UserSummaryDto>.Forbidden(
+                "IDENTITY.FORBIDDEN_SUPER_ADMIN",
+                "Only active super-administrators can create super-admin accounts.");
+        }
+
         var normalizedUsername = request.Username.Trim().ToLowerInvariant();
         if (await dbContext.Users.AnyAsync(u => u.Username == normalizedUsername, cancellationToken))
         {
@@ -78,14 +93,14 @@ public sealed class CreateUserHandler(
         }
 
         var roleIds = request.RoleIds?.Distinct().ToArray() ?? [];
-        if (roleIds.Length > 0)
+        var roleValidation = await IdentityAuthorityGuard.ValidateRoleAssignmentAsync(
+            dbContext,
+            callerPerms,
+            roleIds,
+            cancellationToken);
+        if (roleValidation is not null)
         {
-            var existingRoleCount = await dbContext.Roles
-                .CountAsync(r => roleIds.Contains(r.Id), cancellationToken);
-            if (existingRoleCount != roleIds.Length)
-            {
-                return Result<UserSummaryDto>.NotFound("IDENTITY.ROLE_NOT_FOUND", "One or more specified roles do not exist.");
-            }
+            return Result<UserSummaryDto>.FromFailure(roleValidation);
         }
 
         var user = User.Create(

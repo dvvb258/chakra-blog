@@ -83,4 +83,20 @@ public sealed class Result<T> : Result
     /// <param name="message">Human-readable error message.</param>
     /// <returns>Failed <see cref="Result{T}"/>.</returns>
     public static new Result<T> Unauthorized(string errorCode, string message) => new(default, false, ErrorType.Unauthorized, errorCode, message);
+
+    /// <summary>
+    /// Propagates a non-generic failed <see cref="Result"/> into a typed <see cref="Result{T}"/> while preserving its <see cref="Result.ErrorType"/>.
+    /// </summary>
+    /// <param name="failed">Failed result instance.</param>
+    /// <returns>Failed <see cref="Result{T}"/>.</returns>
+    public static Result<T> FromFailure(Result failed)
+    {
+        ArgumentNullException.ThrowIfNull(failed);
+        if (failed.IsSuccess)
+        {
+            throw new ArgumentException("Cannot convert a successful result into a typed failure.", nameof(failed));
+        }
+
+        return new(default, false, failed.ErrorType, failed.ErrorCode, failed.ErrorMessage);
+    }
 }

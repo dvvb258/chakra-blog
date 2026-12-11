@@ -11,7 +11,7 @@ public sealed class PasswordHasher : IPasswordHasher
     private const string FormatPrefix = "pbkdf2-sha256";
     private const int SaltSize = 16;
     private const int HashSize = 32;
-    private const int Iterations = 100_000;
+    private const int Iterations = 210_000;
 
     /// <inheritdoc />
     public string HashPassword(string password)
@@ -68,5 +68,22 @@ public sealed class PasswordHasher : IPasswordHasher
             expectedHash.Length);
 
         return CryptographicOperations.FixedTimeEquals(actualHash, expectedHash);
+    }
+
+    /// <inheritdoc />
+    public bool NeedsRehash(string passwordHash)
+    {
+        if (string.IsNullOrWhiteSpace(passwordHash))
+        {
+            return false;
+        }
+
+        var parts = passwordHash.Split('$');
+        if (parts.Length != 4 || !string.Equals(parts[0], FormatPrefix, StringComparison.Ordinal))
+        {
+            return true;
+        }
+
+        return !int.TryParse(parts[1], out var iterations) || iterations < Iterations;
     }
 }

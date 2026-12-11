@@ -1,5 +1,6 @@
 using Chakra.BuildingBlocks.Core.Abstractions;
 using Chakra.BuildingBlocks.Core.Exceptions;
+using Chakra.BuildingBlocks.Data.Dapper;
 using Chakra.BuildingBlocks.Data.Interceptors;
 using Chakra.BuildingBlocks.Data.Outbox;
 using Chakra.BuildingBlocks.Infrastructure.Caching;
@@ -91,6 +92,21 @@ public class PlatformAndLoggingTests
         outboxRows.Should().ContainSingle();
         outboxRows[0].EventName.Should().Be("platform.system_config_updated.v1");
 
+        // Full-replacement PUT update updates Group and IsPublic explicitly and increments Version.
+        using (var updateScope = provider.CreateScope())
+        {
+            var updateDb = updateScope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var updateHandler = new UpsertSystemConfigHandler(updateDb, cacheService);
+            var updated = await updateHandler.Handle(
+                new UpsertSystemConfigCommand("site.title", "Chakra v2", "branding", "Updated desc", false),
+                CancellationToken.None);
+
+            updated.IsSuccess.Should().BeTrue();
+            updated.Value.Group.Should().Be("branding");
+            updated.Value.IsPublic.Should().BeFalse();
+            updated.Value.Version.Should().Be(2);
+        }
+
         // Stale expected version should trigger ConcurrencyException (isolated scope as in a real HTTP request)
         using (var staleScope = provider.CreateScope())
         {
@@ -160,5 +176,11 @@ public class PlatformAndLoggingTests
         persisted.Should().HaveCount(16);
         persisted.Select(x => x.Action).Should().NotContain("OverflowCmd");
         persisted.Should().OnlyContain(x => x.ErrorMessage == null);
+    }
+
+    [Fact]
+    public void SqlLikeHelper_ShouldEscapeWildcards()
+    {
+        SqlLikeHelper.WrapContainsPattern(@" 100%_test\a ").Should().Be(@"%100\%\_test\\a%");
     }
 }

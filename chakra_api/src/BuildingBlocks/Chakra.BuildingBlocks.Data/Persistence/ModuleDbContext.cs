@@ -26,7 +26,10 @@ public abstract class ModuleDbContext : DbContext
     /// </summary>
     protected virtual bool OwnsOutboxTable => false;
 
-    internal bool IsOutboxTableOwner => OwnsOutboxTable;
+    /// <summary>
+    /// Public indicator showing whether this context owns the shared outbox table migration.
+    /// </summary>
+    public bool IsOutboxTableOwner => OwnsOutboxTable;
 
     /// <summary>
     /// Transactional outbox messages participating in the context's atomic <see cref="DbContext.SaveChangesAsync(CancellationToken)"/> transaction.
@@ -68,6 +71,8 @@ public abstract class ModuleDbContext : DbContext
             builder.Property(x => x.LastError).HasMaxLength(2000);
             builder.HasIndex(x => new { x.Status, x.NextRetryAt, x.OccurredAt })
                 .HasFilter("status IN ('Pending', 'Processing')");
+            builder.HasIndex(x => x.ProcessedAt)
+                .HasFilter("status = 'Processed'");
         });
 
         modelBuilder.ApplyEntityConventions(Schema);
@@ -148,6 +153,13 @@ public abstract class ModuleDbContext : DbContext
                     translated = new ConflictException(
                         "The resource already exists or violates a unique constraint.",
                         "SYSTEM.CONFLICT",
+                        ex);
+                    return true;
+
+                case PostgresErrorCodes.ForeignKeyViolation:
+                    translated = new ConflictException(
+                        "The operation conflicts with an existing reference in another record.",
+                        "SYSTEM.REFERENCE_CONFLICT",
                         ex);
                     return true;
 

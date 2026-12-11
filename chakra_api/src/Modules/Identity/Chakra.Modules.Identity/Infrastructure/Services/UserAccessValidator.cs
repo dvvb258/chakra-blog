@@ -7,10 +7,11 @@ namespace Chakra.Modules.Identity.Infrastructure.Services;
 /// <summary>
 /// Cached <see cref="IUserAccessValidator"/> ensuring disabled, deleted, or token-revoked users
 /// are rejected immediately on subsequent JWT bearer requests.
+/// Bypasses process-local L1 cache in distributed Redis mode so multi-replica revocations take effect immediately.
 /// </summary>
 public sealed class UserAccessValidator(IdentityDbContext dbContext, ICacheService cacheService) : IUserAccessValidator
 {
-    private static readonly TimeSpan CacheDuration = TimeSpan.FromMinutes(5);
+    private static readonly TimeSpan CacheDuration = TimeSpan.FromMinutes(1);
 
     /// <inheritdoc />
     public async Task<bool> ValidateAsync(
@@ -23,7 +24,7 @@ public sealed class UserAccessValidator(IdentityDbContext dbContext, ICacheServi
             return false;
         }
 
-        var snapshot = await cacheService.GetOrSetAsync<CachedUserAccess?>(
+        var snapshot = await cacheService.GetOrSetDistributedAsync<CachedUserAccess?>(
             IdentityCacheKeys.UserAccess(userId),
             async ct => await dbContext.Users
                 .AsNoTracking()

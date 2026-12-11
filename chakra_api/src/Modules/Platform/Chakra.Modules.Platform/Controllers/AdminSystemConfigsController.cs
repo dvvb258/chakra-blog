@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Chakra.BuildingBlocks.Web.Authorization;
 using Chakra.BuildingBlocks.Web.Controllers;
 using Chakra.Modules.Platform.Application.Configs;
@@ -8,7 +9,7 @@ using Microsoft.AspNetCore.Mvc;
 namespace Chakra.Modules.Platform.Controllers;
 
 /// <summary>
-/// HTTP body payload for creating or updating a system configuration entry.
+/// HTTP body payload for full-replacement PUT system configuration updates.
 /// </summary>
 /// <param name="Value">Configuration value.</param>
 /// <param name="Group">Logical group name.</param>
@@ -17,9 +18,9 @@ namespace Chakra.Modules.Platform.Controllers;
 /// <param name="ExpectedVersion">Optional concurrency version.</param>
 public sealed record UpsertSystemConfigBody(
     string Value,
-    string Group = "general",
-    string? Description = null,
-    bool IsPublic = false,
+    string Group,
+    string? Description,
+    [property: JsonRequired] bool IsPublic,
     int? ExpectedVersion = null);
 
 /// <summary>

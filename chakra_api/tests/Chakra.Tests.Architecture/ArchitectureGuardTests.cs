@@ -1,14 +1,21 @@
 using System.Reflection;
+using Chakra.ApiHost.Extensions;
 using Chakra.BuildingBlocks.Core.Abstractions;
 using Chakra.BuildingBlocks.Core.Domain;
 using Chakra.BuildingBlocks.Core.Events;
 using Chakra.BuildingBlocks.Data.Persistence;
 using Chakra.BuildingBlocks.Infrastructure.Caching;
 using Chakra.BuildingBlocks.Web.Controllers;
+using Chakra.BuildingBlocks.Web.Modularity;
 using FluentAssertions;
 using Microsoft.AspNetCore.Authorization;
+using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
 using NetArchTest.Rules;
 using Xunit;
 
@@ -367,6 +374,62 @@ public class ArchitectureGuardTests
 
                 hasActionAuth.Should().BeTrue(
                     $"action '{controller.Name}.{action.Name}' must explicitly declare [RequirePermission], [Authorize], or [AllowAnonymous]");
+            }
+        }
+    }
+
+    [Fact]
+    public void HostAuthorization_ShouldConfigureRequireAuthenticatedFallbackPolicy()
+    {
+        var services = new ServiceCollection();
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["JwtSettings:Issuer"] = "ChakraCore",
+                ["JwtSettings:Audience"] = "ChakraCore.Clients",
+                ["JwtSettings:Secret"] = "ArchitectureTest-Valid-Secret-Key-At-Least-32-Chars",
+            })
+            .Build();
+
+        services.AddHostAuthentication(configuration);
+        using var provider = services.BuildServiceProvider();
+        var authOptions = provider.GetRequiredService<IOptions<AuthorizationOptions>>().Value;
+
+        authOptions.FallbackPolicy.Should().NotBeNull(
+            "Host must enforce a fail-closed fallback authorization policy so unannotated endpoints require authentication");
+        authOptions.FallbackPolicy!.Requirements.Should().Contain(r =>
+            r.GetType().Name.Contains("DenyAnonymous", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void ModuleMinimalApiEndpoints_ShouldDeclareAuthorizationOrAllowAnonymousMetadata()
+    {
+        var webModuleTypes = DiscoveredModuleAssemblies
+            .SelectMany(a => a.GetTypes())
+            .Where(t => t.IsClass && !t.IsAbstract && typeof(IWebChakraModule).IsAssignableFrom(t))
+            .ToList();
+
+        foreach (var moduleType in webModuleTypes)
+        {
+            var mapMethod = moduleType.GetMethod(nameof(IWebChakraModule.MapEndpoints));
+            if (mapMethod is null || mapMethod.DeclaringType == typeof(IWebChakraModule))
+            {
+                continue;
+            }
+
+            var module = (IWebChakraModule)Activator.CreateInstance(moduleType)!;
+            var builder = WebApplication.CreateSlimBuilder();
+            var app = builder.Build();
+            module.MapEndpoints(app);
+            var dataSources = ((IEndpointRouteBuilder)app).DataSources;
+
+            foreach (var endpoint in dataSources.SelectMany(ds => ds.Endpoints).OfType<RouteEndpoint>())
+            {
+                var hasMetadata = endpoint.Metadata.GetMetadata<IAuthorizeData>() is not null
+                    || endpoint.Metadata.GetMetadata<IAllowAnonymous>() is not null;
+
+                hasMetadata.Should().BeTrue(
+                    $"minimal API endpoint '{endpoint.RoutePattern.RawText}' in module '{module.Name}' must declare authorization or AllowAnonymous metadata");
             }
         }
     }

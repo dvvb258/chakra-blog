@@ -1,15 +1,14 @@
-using System.Data.Common;
 using Chakra.BuildingBlocks.Core.Abstractions;
 using Chakra.BuildingBlocks.Data.Dapper;
-using Dapper;
-using Microsoft.Extensions.Configuration;
+using Chakra.BuildingBlocks.Data.Outbox;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Chakra.Modules.Platform.Infrastructure.BackgroundJobs;
 
 /// <summary>
-/// Periodic retention cleanup job removing processed messages from <c>platform.outbox_messages</c>
+/// Periodic retention cleanup job removing processed and expired dead-letter messages from <c>platform.outbox_messages</c>
 /// in bounded batches under a distributed advisory lock.
 /// </summary>
 public sealed class OutboxCleanupHostedService : BackgroundService
@@ -21,7 +20,7 @@ public sealed class OutboxCleanupHostedService : BackgroundService
     private readonly IDbConnectionFactory _connectionFactory;
     private readonly IDistributedLock _distributedLock;
     private readonly TimeProvider _timeProvider;
-    private readonly int _retentionDays;
+    private readonly OutboxOptions _options;
     private readonly ILogger<OutboxCleanupHostedService> _logger;
 
     /// <summary>
@@ -30,41 +29,47 @@ public sealed class OutboxCleanupHostedService : BackgroundService
     /// <param name="connectionFactory">Dapper connection factory.</param>
     /// <param name="distributedLock">Distributed lock preventing concurrent multi-replica cleanup.</param>
     /// <param name="timeProvider">UTC time provider.</param>
-    /// <param name="configuration">Application configuration.</param>
+    /// <param name="options">Outbox retention options.</param>
     /// <param name="logger">Logger instance.</param>
     public OutboxCleanupHostedService(
         IDbConnectionFactory connectionFactory,
         IDistributedLock distributedLock,
         TimeProvider timeProvider,
-        IConfiguration configuration,
+        IOptions<OutboxOptions> options,
         ILogger<OutboxCleanupHostedService> logger)
     {
         _connectionFactory = connectionFactory;
         _distributedLock = distributedLock;
         _timeProvider = timeProvider;
-        _retentionDays = Math.Max(1, configuration.GetValue("Platform:OutboxRetentionDays", 30));
+        _options = options.Value;
         _logger = logger;
     }
 
     /// <inheritdoc />
     protected override async Task ExecuteAsync(CancellationToken stoppingToken)
     {
-        using var timer = new PeriodicTimer(CleanupInterval);
+        await RunSafeCleanupAsync(stoppingToken);
 
+        using var timer = new PeriodicTimer(CleanupInterval);
         while (await timer.WaitForNextTickAsync(stoppingToken))
         {
-            try
-            {
-                await CleanupOnceAsync(stoppingToken);
-            }
-            catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
-            {
-                break;
-            }
-            catch (Exception ex)
-            {
-                _logger.LogError(ex, "Processed outbox retention cleanup failed.");
-            }
+            await RunSafeCleanupAsync(stoppingToken);
+        }
+    }
+
+    private async Task RunSafeCleanupAsync(CancellationToken stoppingToken)
+    {
+        try
+        {
+            await CleanupOnceAsync(stoppingToken);
+        }
+        catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
+        {
+            // Graceful shutdown.
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Processed outbox retention cleanup failed.");
         }
     }
 
@@ -76,8 +81,11 @@ public sealed class OutboxCleanupHostedService : BackgroundService
             return 0;
         }
 
-        var cutoffUtc = _timeProvider.GetUtcNow().AddDays(-_retentionDays);
-        const string sql = """
+        var utcNow = _timeProvider.GetUtcNow();
+        var processedCutoffUtc = utcNow.AddDays(-_options.ProcessedRetentionDays);
+        var deadLetterCutoffUtc = utcNow.AddDays(-_options.DeadLetterRetentionDays);
+
+        const string processedSql = """
             DELETE FROM platform.outbox_messages
             WHERE ctid IN (
                 SELECT ctid
@@ -87,31 +95,37 @@ public sealed class OutboxCleanupHostedService : BackgroundService
             );
             """;
 
-        await using var connection = (DbConnection)_connectionFactory.CreateConnection();
-        await connection.OpenAsync(cancellationToken);
+        const string deadLetterSql = """
+            DELETE FROM platform.outbox_messages
+            WHERE ctid IN (
+                SELECT ctid
+                FROM platform.outbox_messages
+                WHERE status = 'DeadLetter' AND occurred_at < @cutoffUtc
+                LIMIT @batchSize
+            );
+            """;
 
-        var totalDeleted = 0;
-        while (!cancellationToken.IsCancellationRequested)
-        {
-            var deleted = await connection.ExecuteAsync(
-                new CommandDefinition(
-                    sql,
-                    new { cutoffUtc, batchSize = DeleteBatchSize },
-                    cancellationToken: cancellationToken));
+        var deletedProcessed = await BatchedCleanupHelper.DeleteInBatchesAsync(
+            _connectionFactory,
+            processedSql,
+            new { cutoffUtc = processedCutoffUtc, batchSize = DeleteBatchSize },
+            DeleteBatchSize,
+            cancellationToken);
 
-            totalDeleted += deleted;
-            if (deleted < DeleteBatchSize)
-            {
-                break;
-            }
-        }
+        var deletedDeadLetter = await BatchedCleanupHelper.DeleteInBatchesAsync(
+            _connectionFactory,
+            deadLetterSql,
+            new { cutoffUtc = deadLetterCutoffUtc, batchSize = DeleteBatchSize },
+            DeleteBatchSize,
+            cancellationToken);
 
+        var totalDeleted = deletedProcessed + deletedDeadLetter;
         if (totalDeleted > 0)
         {
             _logger.LogInformation(
-                "Cleaned up {DeletedCount} processed outbox messages older than {CutoffUtc:O}.",
-                totalDeleted,
-                cutoffUtc);
+                "Cleaned up {ProcessedCount} processed and {DeadLetterCount} expired dead-letter outbox messages.",
+                deletedProcessed,
+                deletedDeadLetter);
         }
 
         return totalDeleted;

@@ -19,4 +19,11 @@ public interface IPasswordHasher
     /// <param name="passwordHash">Stored password hash.</param>
     /// <returns><c>true</c> if matched; otherwise <c>false</c>.</returns>
     bool VerifyPassword(string password, string passwordHash);
+
+    /// <summary>
+    /// Determines whether an existing password hash uses outdated parameters and should be re-hashed on login.
+    /// </summary>
+    /// <param name="passwordHash">Stored password hash.</param>
+    /// <returns><c>true</c> if rehashing is recommended; otherwise <c>false</c>.</returns>
+    bool NeedsRehash(string passwordHash) => false;
 }

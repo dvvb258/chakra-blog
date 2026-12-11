@@ -33,6 +33,11 @@ public sealed class OutboxMessage : Entity
     public DateTimeOffset? LockedUntil { get; private set; }
 
     /// <summary>
+    /// Fenced worker lease token preventing stale workers from overwriting newer claims after lease expiration.
+    /// </summary>
+    public Guid? LeaseToken { get; private set; }
+
+    /// <summary>
     /// UTC timestamp when the message was successfully processed.
     /// </summary>
     public DateTimeOffset? ProcessedAt { get; private set; }

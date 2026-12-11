@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Chakra.BuildingBlocks.Core.Abstractions;
 using Chakra.BuildingBlocks.Web.Authorization;
 using Chakra.BuildingBlocks.Web.Controllers;
@@ -22,17 +23,17 @@ public sealed record CreateMenuBody(
     int SortOrder = 0,
     bool IsVisible = true);
 
-/// <summary>HTTP body payload for updating a menu node.</summary>
+/// <summary>HTTP body payload for full-replacement PUT menu updates.</summary>
 public sealed record UpdateMenuBody(
     long? ParentId,
     string Title,
-    MenuType Type,
-    string? Path = null,
-    string? Component = null,
-    string? Icon = null,
-    string? PermissionCode = null,
-    int SortOrder = 0,
-    bool IsVisible = true);
+    [property: JsonRequired] MenuType Type,
+    string? Path,
+    string? Component,
+    string? Icon,
+    string? PermissionCode,
+    [property: JsonRequired] int SortOrder,
+    [property: JsonRequired] bool IsVisible);
 
 /// <summary>
 /// Administrative endpoints for managing dynamic navigation menus and action buttons.

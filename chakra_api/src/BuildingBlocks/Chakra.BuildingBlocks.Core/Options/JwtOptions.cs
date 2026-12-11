@@ -1,26 +1,26 @@
 using System.ComponentModel.DataAnnotations;
 
-namespace Chakra.Modules.Identity.Infrastructure.Services;
+namespace Chakra.BuildingBlocks.Core.Options;
 
 /// <summary>
-/// Module-scoped JWT configuration bound from <c>JwtSettings</c>.
+/// Shared strongly typed JWT signing and validation configuration bound from <c>JwtSettings</c>.
 /// </summary>
-public sealed class IdentityJwtOptions
+public sealed class JwtOptions
 {
     /// <summary>Configuration section name.</summary>
     public const string SectionName = "JwtSettings";
 
-    /// <summary>Token issuer.</summary>
+    /// <summary>Token issuer identifier.</summary>
     [Required]
     public string Issuer { get; set; } = "ChakraCore";
 
-    /// <summary>Token audience.</summary>
+    /// <summary>Token audience identifier.</summary>
     [Required]
     public string Audience { get; set; } = "ChakraCore.Clients";
 
-    /// <summary>Symmetric signing secret.</summary>
+    /// <summary>Symmetric HMAC-SHA256 signing key (minimum 32 characters, no placeholders).</summary>
     [Required]
-    [MinLength(32)]
+    [MinLength(32, ErrorMessage = "JwtSettings:Secret must be at least 32 characters long.")]
     public string Secret { get; set; } = string.Empty;
 
     /// <summary>Access token lifetime in minutes.</summary>

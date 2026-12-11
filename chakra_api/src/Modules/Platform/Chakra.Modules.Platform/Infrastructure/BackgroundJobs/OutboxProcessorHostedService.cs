@@ -8,28 +8,25 @@ using MediatR;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Options;
 
 namespace Chakra.Modules.Platform.Infrastructure.BackgroundJobs;
 
 /// <summary>
-/// Background worker processing <c>platform.outbox_messages</c> using a three-phase short-transaction lease model:
-/// 1) Claim a batch with <c>FOR UPDATE SKIP LOCKED</c> and commit lease immediately;
-/// 2) Publish integration events outside database locks;
-/// 3) Record completion, exponential backoff retry, or dead-letter status.
+/// Background worker processing <c>platform.outbox_messages</c> using a per-message fenced short-transaction lease model:
+/// 1) Reclaim expired leases (incrementing retry_count) and claim a single pending message with <c>FOR UPDATE SKIP LOCKED</c>;
+/// 2) Publish the integration event outside database locks (releasing the lease promptly on shutdown cancellation);
+/// 3) Record completion, exponential backoff retry, or dead-letter status fenced by <c>lease_token</c>.
 /// </summary>
 public sealed class OutboxProcessorHostedService : BackgroundService
 {
-    private const int BatchSize = 20;
-    private const int MaxRetries = 5;
-    private static readonly TimeSpan LeaseDuration = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan PollInterval = TimeSpan.FromSeconds(5);
     private static readonly JsonSerializerOptions SerializerOptions = new(JsonSerializerDefaults.Web);
 
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly IDbConnectionFactory _connectionFactory;
     private readonly IntegrationEventRegistry _eventRegistry;
     private readonly OutboxWakeupChannel _wakeupChannel;
-    private readonly TimeProvider _timeProvider;
+    private readonly OutboxOptions _options;
     private readonly ILogger<OutboxProcessorHostedService> _logger;
 
     /// <summary>
@@ -39,21 +36,21 @@ public sealed class OutboxProcessorHostedService : BackgroundService
     /// <param name="connectionFactory">Dapper database connection factory.</param>
     /// <param name="eventRegistry">Stable integration event contract registry.</param>
     /// <param name="wakeupChannel">Post-commit wakeup signal channel.</param>
-    /// <param name="timeProvider">UTC time provider.</param>
+    /// <param name="options">Outbox leasing and retry options.</param>
     /// <param name="logger">Logger instance.</param>
     public OutboxProcessorHostedService(
         IServiceScopeFactory scopeFactory,
         IDbConnectionFactory connectionFactory,
         IntegrationEventRegistry eventRegistry,
         OutboxWakeupChannel wakeupChannel,
-        TimeProvider timeProvider,
+        IOptions<OutboxOptions> options,
         ILogger<OutboxProcessorHostedService> logger)
     {
         _scopeFactory = scopeFactory;
         _connectionFactory = connectionFactory;
         _eventRegistry = eventRegistry;
         _wakeupChannel = wakeupChannel;
-        _timeProvider = timeProvider;
+        _options = options.Value;
         _logger = logger;
     }
 
@@ -64,7 +61,7 @@ public sealed class OutboxProcessorHostedService : BackgroundService
         {
             try
             {
-                await DrainAvailableBatchesAsync(stoppingToken);
+                await DrainAvailableMessagesAsync(stoppingToken);
             }
             catch (OperationCanceledException) when (stoppingToken.IsCancellationRequested)
             {
@@ -81,40 +78,34 @@ public sealed class OutboxProcessorHostedService : BackgroundService
 
     internal async Task<int> ProcessSingleBatchAsync(CancellationToken cancellationToken)
     {
-        var claimedRows = await ClaimBatchAsync(cancellationToken);
-        if (claimedRows.Count == 0)
+        var processed = 0;
+        while (!cancellationToken.IsCancellationRequested)
         {
-            return 0;
+            var handled = await ProcessNextMessageAsync(cancellationToken);
+            if (!handled)
+            {
+                break;
+            }
+
+            processed++;
         }
 
-        foreach (var row in claimedRows)
-        {
-            await DispatchRowAsync(row, cancellationToken);
-        }
-
-        return claimedRows.Count;
+        return processed;
     }
 
-    private async Task DrainAvailableBatchesAsync(CancellationToken cancellationToken)
+    private async Task DrainAvailableMessagesAsync(CancellationToken cancellationToken)
     {
         while (_wakeupChannel.Reader.TryRead(out _))
         {
         }
 
-        while (!cancellationToken.IsCancellationRequested)
-        {
-            var count = await ProcessSingleBatchAsync(cancellationToken);
-            if (count < BatchSize)
-            {
-                break;
-            }
-        }
+        await ProcessSingleBatchAsync(cancellationToken);
     }
 
     private async Task WaitForWakeupOrTimeoutAsync(CancellationToken stoppingToken)
     {
         using var delayCts = CancellationTokenSource.CreateLinkedTokenSource(stoppingToken);
-        delayCts.CancelAfter(PollInterval);
+        delayCts.CancelAfter(TimeSpan.FromSeconds(_options.PollIntervalSeconds));
 
         try
         {
@@ -126,53 +117,14 @@ public sealed class OutboxProcessorHostedService : BackgroundService
         }
     }
 
-    private async Task<List<ClaimedOutboxRow>> ClaimBatchAsync(CancellationToken cancellationToken)
+    private async Task<bool> ProcessNextMessageAsync(CancellationToken cancellationToken)
     {
-        var utcNow = _timeProvider.GetUtcNow();
-        var lockedUntil = utcNow.Add(LeaseDuration);
+        var row = await ClaimNextAsync(cancellationToken);
+        if (row is null)
+        {
+            return false;
+        }
 
-        const string reclaimSql = """
-            UPDATE platform.outbox_messages
-            SET status = 'Pending', locked_until = NULL
-            WHERE status = 'Processing' AND locked_until < @utcNow;
-            """;
-
-        const string claimSql = """
-            WITH claimed AS (
-                SELECT id
-                FROM platform.outbox_messages
-                WHERE status = 'Pending' AND next_retry_at <= @utcNow
-                ORDER BY occurred_at, id
-                LIMIT @batchSize
-                FOR UPDATE SKIP LOCKED
-            )
-            UPDATE platform.outbox_messages AS m
-            SET status = 'Processing', locked_until = @lockedUntil
-            FROM claimed
-            WHERE m.id = claimed.id
-            RETURNING m.id, m.event_name, m.payload, m.retry_count;
-            """;
-
-        await using var connection = (DbConnection)_connectionFactory.CreateConnection();
-        await connection.OpenAsync(cancellationToken);
-        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
-
-        await connection.ExecuteAsync(
-            new CommandDefinition(reclaimSql, new { utcNow }, transaction, cancellationToken: cancellationToken));
-
-        var rows = (await connection.QueryAsync<ClaimedOutboxRow>(
-            new CommandDefinition(
-                claimSql,
-                new { utcNow, lockedUntil, batchSize = BatchSize },
-                transaction,
-                cancellationToken: cancellationToken))).ToList();
-
-        await transaction.CommitAsync(cancellationToken);
-        return rows;
-    }
-
-    private async Task DispatchRowAsync(ClaimedOutboxRow row, CancellationToken cancellationToken)
-    {
         try
         {
             var eventType = _eventRegistry.ResolveType(row.EventName)
@@ -185,10 +137,11 @@ public sealed class OutboxProcessorHostedService : BackgroundService
             var publisher = scope.ServiceProvider.GetRequiredService<IPublisher>();
             await publisher.Publish(integrationEvent, cancellationToken);
 
-            await MarkProcessedAsync(row.Id, cancellationToken);
+            await MarkProcessedAsync(row.Id, row.LeaseToken, cancellationToken);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
+            await ReleaseLeaseOnShutdownAsync(row.Id, row.LeaseToken);
             throw;
         }
         catch (Exception ex)
@@ -202,36 +155,120 @@ public sealed class OutboxProcessorHostedService : BackgroundService
 
             await MarkFailedAsync(row, ex, cancellationToken);
         }
+
+        return true;
     }
 
-    private async Task MarkProcessedAsync(long id, CancellationToken cancellationToken)
+    private async Task<ClaimedOutboxRow?> ClaimNextAsync(CancellationToken cancellationToken)
+    {
+        var leaseToken = Guid.NewGuid();
+        var leaseDuration = TimeSpan.FromSeconds(_options.LeaseSeconds);
+
+        const string reclaimSql = """
+            UPDATE platform.outbox_messages
+            SET status = CASE WHEN retry_count + 1 >= @maxRetries THEN 'DeadLetter' ELSE 'Pending' END,
+                retry_count = retry_count + 1,
+                locked_until = NULL,
+                lease_token = NULL,
+                next_retry_at = CASE WHEN retry_count + 1 >= @maxRetries THEN next_retry_at ELSE now() + interval '5 seconds' END,
+                last_error = COALESCE(last_error, 'Worker lease expired before completion.')
+            WHERE status = 'Processing' AND locked_until < now();
+            """;
+
+        const string claimSql = """
+            WITH claimed AS (
+                SELECT id
+                FROM platform.outbox_messages
+                WHERE status = 'Pending' AND next_retry_at <= now()
+                ORDER BY occurred_at, id
+                LIMIT 1
+                FOR UPDATE SKIP LOCKED
+            )
+            UPDATE platform.outbox_messages AS m
+            SET status = 'Processing',
+                locked_until = now() + @leaseDuration,
+                lease_token = @leaseToken
+            FROM claimed
+            WHERE m.id = claimed.id
+            RETURNING m.id, m.event_name, m.payload, m.retry_count, m.lease_token;
+            """;
+
+        await using var connection = (DbConnection)_connectionFactory.CreateConnection();
+        await connection.OpenAsync(cancellationToken);
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+
+        await connection.ExecuteAsync(
+            new CommandDefinition(reclaimSql, new { maxRetries = _options.MaxRetries }, transaction, cancellationToken: cancellationToken));
+
+        var row = await connection.QuerySingleOrDefaultAsync<ClaimedOutboxRow>(
+            new CommandDefinition(
+                claimSql,
+                new { leaseDuration, leaseToken },
+                transaction,
+                cancellationToken: cancellationToken));
+
+        await transaction.CommitAsync(cancellationToken);
+        return row;
+    }
+
+    private async Task ReleaseLeaseOnShutdownAsync(long id, Guid leaseToken)
+    {
+        const string sql = """
+            UPDATE platform.outbox_messages
+            SET status = 'Pending',
+                locked_until = NULL,
+                lease_token = NULL
+            WHERE id = @id AND lease_token = @leaseToken AND status = 'Processing';
+            """;
+
+        try
+        {
+            await using var connection = (DbConnection)_connectionFactory.CreateConnection();
+            await connection.OpenAsync(CancellationToken.None);
+            await connection.ExecuteAsync(
+                new CommandDefinition(sql, new { id, leaseToken }, cancellationToken: CancellationToken.None));
+        }
+        catch (Exception ex)
+        {
+            _logger.LogDebug(ex, "Could not release lease for outbox message {MessageId} during shutdown.", id);
+        }
+    }
+
+    private async Task MarkProcessedAsync(long id, Guid leaseToken, CancellationToken cancellationToken)
     {
         const string sql = """
             UPDATE platform.outbox_messages
             SET status = 'Processed',
-                processed_at = @utcNow,
+                processed_at = now(),
                 locked_until = NULL,
+                lease_token = NULL,
                 last_error = NULL
-            WHERE id = @id;
+            WHERE id = @id AND lease_token = @leaseToken AND status = 'Processing';
             """;
 
         await using var connection = (DbConnection)_connectionFactory.CreateConnection();
         await connection.OpenAsync(cancellationToken);
 
-        await connection.ExecuteAsync(
+        var updated = await connection.ExecuteAsync(
             new CommandDefinition(
                 sql,
-                new { id, utcNow = _timeProvider.GetUtcNow() },
+                new { id, leaseToken },
                 cancellationToken: cancellationToken));
+
+        if (updated == 0)
+        {
+            _logger.LogWarning(
+                "Skipped marking outbox message {MessageId} as Processed because lease token {LeaseToken} is no longer active.",
+                id,
+                leaseToken);
+        }
     }
 
     private async Task MarkFailedAsync(ClaimedOutboxRow row, Exception exception, CancellationToken cancellationToken)
     {
         var nextRetryCount = row.RetryCount + 1;
-        var isDeadLetter = nextRetryCount >= MaxRetries;
-        var utcNow = _timeProvider.GetUtcNow();
+        var isDeadLetter = nextRetryCount >= _options.MaxRetries;
         var backoffSeconds = Math.Min(3600, Math.Pow(2, nextRetryCount) * 5);
-        var nextRetryAt = utcNow.AddSeconds(backoffSeconds);
 
         var errorText = exception.ToString();
         if (errorText.Length > 2000)
@@ -243,10 +280,11 @@ public sealed class OutboxProcessorHostedService : BackgroundService
             UPDATE platform.outbox_messages
             SET status = @status,
                 retry_count = @retryCount,
-                next_retry_at = @nextRetryAt,
+                next_retry_at = now() + @backoffInterval,
                 locked_until = NULL,
+                lease_token = NULL,
                 last_error = @lastError
-            WHERE id = @id;
+            WHERE id = @id AND lease_token = @leaseToken AND status = 'Processing';
             """;
 
         await using var connection = (DbConnection)_connectionFactory.CreateConnection();
@@ -258,9 +296,10 @@ public sealed class OutboxProcessorHostedService : BackgroundService
                 new
                 {
                     id = row.Id,
+                    leaseToken = row.LeaseToken,
                     status = isDeadLetter ? OutboxStatus.DeadLetter.ToString() : OutboxStatus.Pending.ToString(),
                     retryCount = nextRetryCount,
-                    nextRetryAt,
+                    backoffInterval = TimeSpan.FromSeconds(backoffSeconds),
                     lastError = errorText,
                 },
                 cancellationToken: cancellationToken));
@@ -275,5 +314,7 @@ public sealed class OutboxProcessorHostedService : BackgroundService
         public string Payload { get; init; } = string.Empty;
 
         public int RetryCount { get; init; }
+
+        public Guid LeaseToken { get; init; }
     }
 }

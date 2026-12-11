@@ -363,4 +363,70 @@ public class SaveChangesPipelineTests
         wakeupChannel.Reader.TryRead(out var signaled).Should().BeTrue();
         signaled.Should().BeTrue();
     }
+
+    [Fact]
+    public void OutboxSaveChangesInterceptor_ExplicitTransactionRollback_ShouldRestoreEventsWithoutSignaling()
+    {
+        var fixedTime = new FixedTimeProvider(new DateTimeOffset(2026, 12, 9, 8, 0, 0, TimeSpan.Zero));
+        var wakeupChannel = new OutboxWakeupChannel();
+        var registry = new IntegrationEventRegistry();
+        registry.RegisterType(typeof(AuditCreatedIntegrationEvent));
+
+        var interceptor = new OutboxSaveChangesInterceptor(registry, wakeupChannel, fixedTime);
+        var options = new DbContextOptionsBuilder<TestModuleDbContext>()
+            .UseInMemoryDatabase($"tx-rollback-{Guid.NewGuid()}")
+            .AddInterceptors(interceptor)
+            .Options;
+
+        using var db = new TestModuleDbContext(options);
+        var entity = SampleFollowUp.Create("tx-event");
+        db.FollowUps.Add(entity);
+
+        interceptor.SavingChanges(
+            new Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData(null!, (_, _) => "saving", db),
+            default);
+
+        entity.IntegrationEvents.Should().BeEmpty();
+        db.ChangeTracker.Entries<OutboxMessage>().Count(e => e.State == EntityState.Added).Should().Be(1);
+
+        interceptor.RollbackExplicitTransaction(db);
+
+        entity.IntegrationEvents.Should().ContainSingle();
+        db.ChangeTracker.Entries<OutboxMessage>().Count(e => e.State == EntityState.Added).Should().Be(0);
+        wakeupChannel.Reader.TryRead(out _).Should().BeFalse();
+    }
+
+    [Fact]
+    public void OutboxSaveChangesInterceptor_ExplicitTransactionRollbackAfterSave_ShouldDetachUnchangedOutboxMessages()
+    {
+        var fixedTime = new FixedTimeProvider(new DateTimeOffset(2026, 12, 9, 8, 0, 0, TimeSpan.Zero));
+        var wakeupChannel = new OutboxWakeupChannel();
+        var registry = new IntegrationEventRegistry();
+        registry.RegisterType(typeof(AuditCreatedIntegrationEvent));
+
+        var interceptor = new OutboxSaveChangesInterceptor(registry, wakeupChannel, fixedTime);
+        var options = new DbContextOptionsBuilder<TestModuleDbContext>()
+            .UseInMemoryDatabase($"tx-unchanged-{Guid.NewGuid()}")
+            .AddInterceptors(interceptor)
+            .Options;
+
+        using var db = new TestModuleDbContext(options);
+        var entity = SampleFollowUp.Create("tx-unchanged");
+        db.FollowUps.Add(entity);
+
+        interceptor.SavingChanges(
+            new Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData(null!, (_, _) => "saving", db),
+            default);
+
+        var outboxEntry = db.ChangeTracker.Entries<OutboxMessage>().Should().ContainSingle().Subject;
+
+        // Simulate EF Core marking the OutboxMessage Unchanged after an intermediate SaveChangesAsync inside an explicit transaction.
+        outboxEntry.State = EntityState.Unchanged;
+
+        interceptor.RollbackExplicitTransaction(db);
+
+        outboxEntry.State.Should().Be(EntityState.Detached);
+        entity.IntegrationEvents.Should().ContainSingle();
+        wakeupChannel.Reader.TryRead(out _).Should().BeFalse();
+    }
 }

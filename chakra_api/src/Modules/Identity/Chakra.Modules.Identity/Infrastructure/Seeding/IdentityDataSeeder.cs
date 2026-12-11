@@ -1,10 +1,12 @@
 using Chakra.BuildingBlocks.Core.Abstractions;
+using Chakra.BuildingBlocks.Core.Common;
 using Chakra.Modules.Identity.Application.Abstractions;
 using Chakra.Modules.Identity.Domain.Constants;
 using Chakra.Modules.Identity.Domain.Entities;
 using Chakra.Modules.Identity.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
 namespace Chakra.Modules.Identity.Infrastructure.Seeding;
@@ -20,6 +22,7 @@ public sealed class IdentityDataSeeder : IDataSeeder
     private readonly IEnumerable<IMenuSeedProvider> _menuProviders;
     private readonly IEnumerable<IPermissionDefinitionProvider> _permissionProviders;
     private readonly IConfiguration _configuration;
+    private readonly IHostEnvironment _hostEnvironment;
     private readonly TimeProvider _timeProvider;
     private readonly ILogger<IdentityDataSeeder> _logger;
 
@@ -34,6 +37,7 @@ public sealed class IdentityDataSeeder : IDataSeeder
     /// <param name="menuProviders">Registered module menu seed providers.</param>
     /// <param name="permissionProviders">Registered module permission definition providers.</param>
     /// <param name="configuration">Application configuration.</param>
+    /// <param name="hostEnvironment">Host environment used to gate development-only default credentials.</param>
     /// <param name="timeProvider">UTC time provider.</param>
     /// <param name="logger">Logger instance.</param>
     public IdentityDataSeeder(
@@ -42,6 +46,7 @@ public sealed class IdentityDataSeeder : IDataSeeder
         IEnumerable<IMenuSeedProvider> menuProviders,
         IEnumerable<IPermissionDefinitionProvider> permissionProviders,
         IConfiguration configuration,
+        IHostEnvironment hostEnvironment,
         TimeProvider timeProvider,
         ILogger<IdentityDataSeeder> logger)
     {
@@ -50,6 +55,7 @@ public sealed class IdentityDataSeeder : IDataSeeder
         _menuProviders = menuProviders;
         _permissionProviders = permissionProviders;
         _configuration = configuration;
+        _hostEnvironment = hostEnvironment;
         _timeProvider = timeProvider;
         _logger = logger;
     }
@@ -59,9 +65,17 @@ public sealed class IdentityDataSeeder : IDataSeeder
     {
         var superAdminRole = await EnsureBuiltInRolesAsync(cancellationToken);
         await EnsureDefaultSuperAdminAsync(superAdminRole.Id, cancellationToken);
-        var allMenus = await SyncMenusAsync(cancellationToken);
-        await SyncSuperAdminBindingsAsync(superAdminRole.Id, allMenus, cancellationToken);
+        var validPermissions = CollectRegisteredPermissionCodes();
+        var allMenus = await SyncMenusAsync(validPermissions, cancellationToken);
+        await SyncPermissionBindingsAsync(superAdminRole.Id, allMenus, validPermissions, cancellationToken);
     }
+
+    private HashSet<string> CollectRegisteredPermissionCodes() =>
+        _permissionProviders
+            .SelectMany(p => p.GetPermissions())
+            .Select(p => p.Code)
+            .Distinct(StringComparer.Ordinal)
+            .ToHashSet(StringComparer.Ordinal);
 
     private async Task<Role> EnsureBuiltInRolesAsync(CancellationToken cancellationToken)
     {
@@ -95,21 +109,47 @@ public sealed class IdentityDataSeeder : IDataSeeder
 
     private async Task EnsureDefaultSuperAdminAsync(long superAdminRoleId, CancellationToken cancellationToken)
     {
-        var hasUsers = await _dbContext.Users.AnyAsync(cancellationToken);
-        if (hasUsers)
+        var seedEnabled = _configuration.GetValue<bool?>("Identity:SeedAdmin:Enabled");
+        if (seedEnabled == false)
+        {
+            _logger.LogInformation("Default super-admin seeding is disabled via Identity:SeedAdmin:Enabled=false.");
+            return;
+        }
+
+        if (await _dbContext.Users.AnyAsync(u => u.IsSuperAdmin, cancellationToken))
         {
             return;
         }
 
-        var username = _configuration["Identity:SeedAdmin:Username"] ?? "admin";
-        var password = _configuration["Identity:SeedAdmin:Password"] ?? "Chakra@2026!";
-        var email = _configuration["Identity:SeedAdmin:Email"];
-
-        if (string.IsNullOrWhiteSpace(_configuration["Identity:SeedAdmin:Password"]))
+        var username = (_configuration["Identity:SeedAdmin:Username"] ?? "admin").Trim().ToLowerInvariant();
+        if (await _dbContext.Users.IgnoreQueryFilters().AnyAsync(u => u.Username == username, cancellationToken))
         {
             _logger.LogWarning(
-                "Seeding default super-admin '{Username}' with template password. Change it immediately or override Identity:SeedAdmin:Password.",
+                "Skipped seeding default super-admin because username '{Username}' already exists.",
                 username);
+            return;
+        }
+
+        var configuredPassword = _configuration["Identity:SeedAdmin:Password"];
+        var email = _configuration["Identity:SeedAdmin:Email"];
+
+        string password;
+        if (string.IsNullOrWhiteSpace(configuredPassword) || ConfigurationSecrets.IsPlaceholder(configuredPassword))
+        {
+            if (!_hostEnvironment.IsDevelopment())
+            {
+                throw new InvalidOperationException(
+                    "Identity:SeedAdmin:Password must be explicitly configured (or Identity:SeedAdmin:Enabled set to false) outside Development before seeding.");
+            }
+
+            password = "Chakra@2026!";
+            _logger.LogWarning(
+                "Seeding Development default super-admin '{Username}' with local template password. Override Identity:SeedAdmin:Password for non-local use.",
+                username);
+        }
+        else
+        {
+            password = configuredPassword;
         }
 
         var admin = User.Create(
@@ -129,23 +169,35 @@ public sealed class IdentityDataSeeder : IDataSeeder
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
 
-    private async Task<List<Menu>> SyncMenusAsync(CancellationToken cancellationToken)
+    private async Task<List<Menu>> SyncMenusAsync(
+        IReadOnlySet<string> validPermissions,
+        CancellationToken cancellationToken)
     {
-        var seedItems = _menuProviders
-            .SelectMany(p => p.GetMenuSeeds())
-            .GroupBy(m => m.Code, StringComparer.Ordinal)
-            .Select(g => g.First())
-            .ToList();
+        var rawSeeds = _menuProviders.SelectMany(p => p.GetMenuSeeds()).ToList();
+        var duplicateCode = rawSeeds
+            .GroupBy(m => m.Code.Trim(), StringComparer.Ordinal)
+            .FirstOrDefault(g => g.Count() > 1)?.Key;
 
-        var existingMenus = await _dbContext.Menus.ToDictionaryAsync(m => m.Code, StringComparer.Ordinal, cancellationToken);
+        if (duplicateCode is not null)
+        {
+            throw new InvalidOperationException($"Duplicate menu seed code '{duplicateCode}' detected across IMenuSeedProvider registrations.");
+        }
+
+        var seedByCode = rawSeeds.ToDictionary(m => m.Code.Trim(), StringComparer.Ordinal);
+        var existingMenus = await _dbContext.Menus
+            .IgnoreQueryFilters()
+            .ToDictionaryAsync(m => m.Code, StringComparer.Ordinal, cancellationToken);
+
+        ValidateMenuSeedHierarchy(rawSeeds, seedByCode, existingMenus, validPermissions);
 
         // Pass 1: create missing menus first so all codes receive Snowflake IDs before resolving ParentId links.
-        foreach (var seed in seedItems)
+        foreach (var seed in rawSeeds)
         {
-            if (!existingMenus.ContainsKey(seed.Code))
+            var code = seed.Code.Trim();
+            if (!existingMenus.ContainsKey(code))
             {
                 var menu = Menu.Create(
-                    seed.Code,
+                    code,
                     parentId: null,
                     seed.Title,
                     seed.Type,
@@ -156,17 +208,26 @@ public sealed class IdentityDataSeeder : IDataSeeder
                     seed.SortOrder);
 
                 _dbContext.Menus.Add(menu);
-                existingMenus[seed.Code] = menu;
+                existingMenus[code] = menu;
             }
         }
 
-        // Pass 2: synchronize structural relationships & metadata without overwriting admin-edited Title/SortOrder.
-        foreach (var seed in seedItems)
+        // Pass 2: synchronize non-deleted seed menus without resurrecting admin-deleted tombstones or overwriting Title/SortOrder.
+        foreach (var seed in rawSeeds)
         {
-            var menu = existingMenus[seed.Code];
-            long? parentId = !string.IsNullOrWhiteSpace(seed.ParentCode) && existingMenus.TryGetValue(seed.ParentCode, out var parent)
-                ? parent.Id
-                : null;
+            var code = seed.Code.Trim();
+            var menu = existingMenus[code];
+            if (menu.IsDeleted)
+            {
+                continue;
+            }
+
+            long? parentId = null;
+            if (!string.IsNullOrWhiteSpace(seed.ParentCode))
+            {
+                var parent = existingMenus[seed.ParentCode.Trim()];
+                parentId = parent.IsDeleted ? null : parent.Id;
+            }
 
             menu.SyncStructureFromSeed(
                 parentId,
@@ -178,39 +239,107 @@ public sealed class IdentityDataSeeder : IDataSeeder
         }
 
         await _dbContext.SaveChangesAsync(cancellationToken);
-        return existingMenus.Values.ToList();
+        return existingMenus.Values.Where(m => !m.IsDeleted).ToList();
     }
 
-    private async Task SyncSuperAdminBindingsAsync(
+    private static void ValidateMenuSeedHierarchy(
+        List<MenuSeedItem> seedItems,
+        Dictionary<string, MenuSeedItem> seedByCode,
+        Dictionary<string, Menu> existingMenus,
+        IReadOnlySet<string> validPermissions)
+    {
+        const int maxSeedDepth = 32;
+
+        foreach (var seed in seedItems)
+        {
+            if (!string.IsNullOrWhiteSpace(seed.PermissionCode)
+                && !validPermissions.Contains(seed.PermissionCode.Trim()))
+            {
+                throw new InvalidOperationException(
+                    $"Menu seed '{seed.Code}' references unknown permission code '{seed.PermissionCode}'.");
+            }
+
+            if (!string.IsNullOrWhiteSpace(seed.ParentCode))
+            {
+                var parentCode = seed.ParentCode.Trim();
+                if (!seedByCode.ContainsKey(parentCode) && !existingMenus.ContainsKey(parentCode))
+                {
+                    throw new InvalidOperationException(
+                        $"Menu seed '{seed.Code}' references missing ParentCode '{parentCode}'.");
+                }
+            }
+        }
+
+        var parentMap = seedItems.ToDictionary(
+            m => m.Code.Trim(),
+            m => string.IsNullOrWhiteSpace(m.ParentCode) ? null : m.ParentCode.Trim(),
+            StringComparer.Ordinal);
+
+        foreach (var code in parentMap.Keys)
+        {
+            var visited = new HashSet<string>(StringComparer.Ordinal) { code };
+            var current = parentMap[code];
+            var depth = 0;
+
+            while (current is not null)
+            {
+                if (!visited.Add(current))
+                {
+                    throw new InvalidOperationException($"Cyclic menu seed hierarchy detected involving menu code '{current}'.");
+                }
+
+                if (++depth > maxSeedDepth)
+                {
+                    throw new InvalidOperationException($"Menu seed hierarchy depth exceeds maximum of {maxSeedDepth} levels at '{code}'.");
+                }
+
+                current = parentMap.GetValueOrDefault(current);
+            }
+        }
+    }
+
+    private async Task SyncPermissionBindingsAsync(
         long superAdminRoleId,
-        List<Menu> allMenus,
+        List<Menu> activeMenus,
+        IReadOnlySet<string> validPermissions,
         CancellationToken cancellationToken)
     {
-        var allPermissions = _permissionProviders
-            .SelectMany(p => p.GetPermissions())
-            .Select(p => p.Code)
-            .Distinct(StringComparer.Ordinal)
-            .ToList();
+        // Prune obsolete permission codes across all roles when modules or permissions are removed.
+        var staleAllRolePermissions = await _dbContext.RolePermissions
+            .Where(rp => !validPermissions.Contains(rp.PermissionCode))
+            .ToListAsync(cancellationToken);
 
-        var existingPermissions = await _dbContext.RolePermissions
-            .Where(rp => rp.RoleId == superAdminRoleId)
+        if (staleAllRolePermissions.Count > 0)
+        {
+            _dbContext.RolePermissions.RemoveRange(staleAllRolePermissions);
+        }
+
+        var existingSuperPermissions = await _dbContext.RolePermissions
+            .Where(rp => rp.RoleId == superAdminRoleId && validPermissions.Contains(rp.PermissionCode))
             .Select(rp => rp.PermissionCode)
             .ToHashSetAsync(StringComparer.Ordinal, cancellationToken);
 
-        foreach (var code in allPermissions)
+        foreach (var code in validPermissions)
         {
-            if (!existingPermissions.Contains(code))
+            if (!existingSuperPermissions.Contains(code))
             {
                 _dbContext.RolePermissions.Add(RolePermission.Create(superAdminRoleId, code));
             }
         }
 
-        var existingMenuIds = await _dbContext.RoleMenus
+        var validMenuIds = activeMenus.Select(m => m.Id).ToHashSet();
+        var existingRoleMenus = await _dbContext.RoleMenus
             .Where(rm => rm.RoleId == superAdminRoleId)
-            .Select(rm => rm.MenuId)
-            .ToHashSetAsync(cancellationToken);
+            .ToListAsync(cancellationToken);
 
-        foreach (var menu in allMenus)
+        var existingMenuIds = existingRoleMenus.Select(rm => rm.MenuId).ToHashSet();
+
+        foreach (var stale in existingRoleMenus.Where(rm => !validMenuIds.Contains(rm.MenuId)))
+        {
+            _dbContext.RoleMenus.Remove(stale);
+        }
+
+        foreach (var menu in activeMenus)
         {
             if (!existingMenuIds.Contains(menu.Id))
             {

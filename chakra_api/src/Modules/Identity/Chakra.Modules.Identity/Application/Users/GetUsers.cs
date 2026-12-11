@@ -84,8 +84,8 @@ public sealed class GetUsersHandler(IDbConnectionFactory connectionFactory)
 
         if (!string.IsNullOrWhiteSpace(request.Keyword))
         {
-            conditions.Add("(username ILIKE @keyword OR nickname ILIKE @keyword OR email ILIKE @keyword)");
-            parameters.Add("keyword", $"%{request.Keyword.Trim()}%");
+            conditions.Add("(username ILIKE @keyword ESCAPE '\\' OR nickname ILIKE @keyword ESCAPE '\\' OR email ILIKE @keyword ESCAPE '\\')");
+            parameters.Add("keyword", SqlLikeHelper.WrapContainsPattern(request.Keyword));
         }
 
         if (request.IsActive.HasValue)

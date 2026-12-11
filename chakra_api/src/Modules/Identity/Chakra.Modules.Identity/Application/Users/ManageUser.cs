@@ -42,15 +42,20 @@ public sealed class UpdateUserCommandValidator : AbstractValidator<UpdateUserCom
 }
 
 /// <summary>
-/// Handles <see cref="UpdateUserCommand"/> with cache invalidation and session revocation when disabled.
+/// Handles <see cref="UpdateUserCommand"/> with super-admin guardrails, distributed lock protection for the last super-admin,
+/// cache invalidation, and session revocation when disabled.
 /// </summary>
 public sealed class UpdateUserHandler(
     IdentityDbContext dbContext,
     ICurrentUser currentUser,
+    IPermissionChecker permissionChecker,
     IIdentityCacheInvalidator cacheInvalidator,
+    IDistributedLock distributedLock,
     TimeProvider timeProvider)
     : ICommandHandler<UpdateUserCommand, Result<UserSummaryDto>>
 {
+    private const string SuperAdminMutationLockKey = "identity:super_admin:mutation";
+
     /// <inheritdoc />
     public async Task<Result<UserSummaryDto>> Handle(UpdateUserCommand request, CancellationToken cancellationToken)
     {
@@ -65,6 +70,35 @@ public sealed class UpdateUserHandler(
         if (currentUser.UserId == user.Id && !request.IsActive)
         {
             return Result<UserSummaryDto>.Failure("IDENTITY.CANNOT_DISABLE_SELF", "You cannot disable your own active account.");
+        }
+
+        if (user.IsSuperAdmin || request.IsSuperAdmin)
+        {
+            var callerPerms = await IdentityAuthorityGuard.GetCallerPermissionsAsync(
+                currentUser,
+                permissionChecker,
+                cancellationToken);
+
+            if (!IdentityAuthorityGuard.CanManageSuperAdmins(callerPerms))
+            {
+                return Result<UserSummaryDto>.Forbidden(
+                    "IDENTITY.FORBIDDEN_SUPER_ADMIN",
+                    "Only active super-administrators can modify super-admin accounts or flags.");
+            }
+        }
+
+        await using var superAdminLock = user.IsSuperAdmin && (!request.IsSuperAdmin || !request.IsActive)
+            ? await distributedLock.AcquireAsync(SuperAdminMutationLockKey, TimeSpan.FromSeconds(10), cancellationToken)
+            : null;
+
+        if (user.IsSuperAdmin && (!request.IsSuperAdmin || !request.IsActive))
+        {
+            if (!await IdentityAuthorityGuard.HasAnotherActiveSuperAdminAsync(dbContext, user.Id, cancellationToken))
+            {
+                return Result<UserSummaryDto>.Failure(
+                    "IDENTITY.LAST_SUPER_ADMIN",
+                    "Cannot disable or demote the last active super-administrator.");
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(request.Email))
@@ -125,44 +159,90 @@ public sealed class UpdateUserHandler(
 public sealed record SetUserRolesCommand(long UserId, IReadOnlyList<long> RoleIds) : ICommand<Result>;
 
 /// <summary>
+/// Validator for <see cref="SetUserRolesCommand"/>.
+/// </summary>
+public sealed class SetUserRolesCommandValidator : AbstractValidator<SetUserRolesCommand>
+{
+    /// <summary>Initializes a new instance of the <see cref="SetUserRolesCommandValidator"/> class.</summary>
+    public SetUserRolesCommandValidator()
+    {
+        RuleFor(x => x.UserId).GreaterThan(0);
+        RuleFor(x => x.RoleIds).NotNull();
+        RuleForEach(x => x.RoleIds).GreaterThan(0);
+    }
+}
+
+/// <summary>
 /// Handles <see cref="SetUserRolesCommand"/>.
 /// </summary>
 public sealed class SetUserRolesHandler(
     IdentityDbContext dbContext,
+    ICurrentUser currentUser,
+    IPermissionChecker permissionChecker,
     IIdentityCacheInvalidator cacheInvalidator)
     : ICommandHandler<SetUserRolesCommand, Result>
 {
     /// <inheritdoc />
     public async Task<Result> Handle(SetUserRolesCommand request, CancellationToken cancellationToken)
     {
-        var userExists = await dbContext.Users.AnyAsync(u => u.Id == request.UserId, cancellationToken);
-        if (!userExists)
+        var user = await dbContext.Users
+            .AsNoTracking()
+            .Where(u => u.Id == request.UserId)
+            .Select(u => new { u.Id, u.IsSuperAdmin })
+            .FirstOrDefaultAsync(cancellationToken);
+        if (user is null)
         {
             return Result.NotFound("IDENTITY.USER_NOT_FOUND", $"User '{request.UserId}' was not found.");
         }
 
-        var roleIds = request.RoleIds.Distinct().ToArray();
-        if (roleIds.Length > 0)
+        var callerPerms = await IdentityAuthorityGuard.GetCallerPermissionsAsync(
+            currentUser,
+            permissionChecker,
+            cancellationToken);
+
+        if (user.IsSuperAdmin && !IdentityAuthorityGuard.CanManageSuperAdmins(callerPerms))
         {
-            var validCount = await dbContext.Roles.CountAsync(r => roleIds.Contains(r.Id), cancellationToken);
-            if (validCount != roleIds.Length)
-            {
-                return Result.NotFound("IDENTITY.ROLE_NOT_FOUND", "One or more specified roles do not exist.");
-            }
+            return Result.Forbidden(
+                "IDENTITY.FORBIDDEN_SUPER_ADMIN",
+                "Only active super-administrators can modify roles of a super-admin.");
+        }
+
+        var roleIds = request.RoleIds.Distinct().ToArray();
+        var roleValidation = await IdentityAuthorityGuard.ValidateRoleAssignmentAsync(
+            dbContext,
+            callerPerms,
+            roleIds,
+            cancellationToken);
+        if (roleValidation is not null)
+        {
+            return roleValidation;
         }
 
         var current = await dbContext.UserRoles
             .Where(ur => ur.UserId == request.UserId)
             .ToListAsync(cancellationToken);
 
-        dbContext.UserRoles.RemoveRange(current);
-        foreach (var roleId in roleIds)
+        var targetSet = roleIds.ToHashSet();
+        var existingSet = current.Select(ur => ur.RoleId).ToHashSet();
+
+        var toRemove = current.Where(ur => !targetSet.Contains(ur.RoleId)).ToList();
+        var toAdd = roleIds.Where(roleId => !existingSet.Contains(roleId)).ToList();
+
+        if (toRemove.Count > 0)
+        {
+            dbContext.UserRoles.RemoveRange(toRemove);
+        }
+
+        foreach (var roleId in toAdd)
         {
             dbContext.UserRoles.Add(UserRole.Create(request.UserId, roleId));
         }
 
-        await dbContext.SaveChangesAsync(cancellationToken);
-        await cacheInvalidator.InvalidateUserPermissionsAsync(request.UserId, cancellationToken);
+        if (toRemove.Count > 0 || toAdd.Count > 0)
+        {
+            await dbContext.SaveChangesAsync(cancellationToken);
+            await cacheInvalidator.InvalidateUserPermissionsAsync(request.UserId, cancellationToken);
+        }
 
         return Result.Success();
     }
@@ -179,10 +259,14 @@ public sealed record DeleteUserCommand(long UserId) : ICommand<Result>;
 public sealed class DeleteUserHandler(
     IdentityDbContext dbContext,
     ICurrentUser currentUser,
+    IPermissionChecker permissionChecker,
     IIdentityCacheInvalidator cacheInvalidator,
+    IDistributedLock distributedLock,
     TimeProvider timeProvider)
     : ICommandHandler<DeleteUserCommand, Result>
 {
+    private const string SuperAdminMutationLockKey = "identity:super_admin:mutation";
+
     /// <inheritdoc />
     public async Task<Result> Handle(DeleteUserCommand request, CancellationToken cancellationToken)
     {
@@ -197,6 +281,34 @@ public sealed class DeleteUserHandler(
         if (user is null)
         {
             return Result.NotFound("IDENTITY.USER_NOT_FOUND", $"User '{request.UserId}' was not found.");
+        }
+
+        if (user.IsSuperAdmin)
+        {
+            var callerPerms = await IdentityAuthorityGuard.GetCallerPermissionsAsync(
+                currentUser,
+                permissionChecker,
+                cancellationToken);
+
+            if (!IdentityAuthorityGuard.CanManageSuperAdmins(callerPerms))
+            {
+                return Result.Forbidden(
+                    "IDENTITY.FORBIDDEN_SUPER_ADMIN",
+                    "Only active super-administrators can delete a super-admin account.");
+            }
+        }
+
+        await using var superAdminLock = user.IsSuperAdmin && user.IsActive
+            ? await distributedLock.AcquireAsync(SuperAdminMutationLockKey, TimeSpan.FromSeconds(10), cancellationToken)
+            : null;
+
+        if (user.IsSuperAdmin
+            && user.IsActive
+            && !await IdentityAuthorityGuard.HasAnotherActiveSuperAdminAsync(dbContext, user.Id, cancellationToken))
+        {
+            return Result.Failure(
+                "IDENTITY.LAST_SUPER_ADMIN",
+                "Cannot delete the last active super-administrator.");
         }
 
         var utcNow = timeProvider.GetUtcNow();

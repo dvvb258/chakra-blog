@@ -40,6 +40,10 @@ namespace Chakra.Modules.Platform.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("last_error");
 
+                    b.Property<Guid?>("LeaseToken")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lease_token");
+
                     b.Property<DateTimeOffset?>("LockedUntil")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("locked_until");
@@ -73,6 +77,10 @@ namespace Chakra.Modules.Platform.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id")
                         .HasName("pk_outbox_messages");
+
+                    b.HasIndex("ProcessedAt")
+                        .HasDatabaseName("ix_outbox_messages_processed_at")
+                        .HasFilter("status = 'Processed'");
 
                     b.HasIndex("Status", "NextRetryAt", "OccurredAt")
                         .HasDatabaseName("ix_outbox_messages_status_next_retry_at_occurred_at")

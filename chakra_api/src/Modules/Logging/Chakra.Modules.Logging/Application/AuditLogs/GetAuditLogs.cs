@@ -116,8 +116,8 @@ public sealed class GetAuditLogsHandler(IDbConnectionFactory connectionFactory)
 
         if (!string.IsNullOrWhiteSpace(request.Action))
         {
-            conditions.Add("action ILIKE @action");
-            parameters.Add("action", $"%{request.Action.Trim()}%");
+            conditions.Add("action ILIKE @action ESCAPE '\\'");
+            parameters.Add("action", SqlLikeHelper.WrapContainsPattern(request.Action));
         }
 
         if (!string.IsNullOrWhiteSpace(request.TraceId))

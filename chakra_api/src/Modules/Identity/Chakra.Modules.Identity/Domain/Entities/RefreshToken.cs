@@ -31,6 +31,9 @@ public sealed class RefreshToken : Entity
     /// <summary>Optional revocation reason.</summary>
     public string? RevokeReason { get; private set; }
 
+    /// <summary>Optimistic concurrency version token.</summary>
+    public int Version { get; private set; } = 1;
+
     private RefreshToken()
     {
     }
@@ -61,6 +64,7 @@ public sealed class RefreshToken : Entity
             TokenHash = tokenHash,
             ExpiresAt = expiresAt,
             CreatedAt = createdAt,
+            Version = 1,
         };
     }
 
@@ -92,5 +96,6 @@ public sealed class RefreshToken : Entity
         RevokedAt = utcNow;
         RevokeReason = reason;
         ReplacedByTokenHash = replacedByTokenHash;
+        Version++;
     }
 }

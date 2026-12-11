@@ -32,6 +32,24 @@ public interface ICacheService
         CancellationToken cancellationToken = default);
 
     /// <summary>
+    /// Retrieves a cached item directly from the distributed store (bypassing any process-local L1 cache),
+    /// or executes <paramref name="factory"/> on cache miss.
+    /// Ideal for security-sensitive state such as token revocation checks in multi-replica deployments.
+    /// </summary>
+    /// <typeparam name="T">Cached value type.</typeparam>
+    /// <param name="key">Cache key.</param>
+    /// <param name="factory">Value factory invoked on miss.</param>
+    /// <param name="expiration">Optional absolute/relative expiration duration.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns>The cached or freshly produced value.</returns>
+    Task<T> GetOrSetDistributedAsync<T>(
+        string key,
+        Func<CancellationToken, Task<T>> factory,
+        TimeSpan? expiration = null,
+        CancellationToken cancellationToken = default)
+        => GetOrSetAsync(key, factory, expiration, cancellationToken);
+
+    /// <summary>
     /// Stores a value in the cache with an optional expiration duration.
     /// </summary>
     /// <typeparam name="T">Value type.</typeparam>

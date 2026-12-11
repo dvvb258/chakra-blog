@@ -1,7 +1,6 @@
 using Chakra.BuildingBlocks.Core.Abstractions;
 using Chakra.BuildingBlocks.Core.Application.CQRS;
 using Chakra.BuildingBlocks.Core.Application.Results;
-using Chakra.BuildingBlocks.Core.Constants;
 using Chakra.Modules.Identity.Contracts;
 using Chakra.Modules.Identity.Domain.Entities;
 using Chakra.Modules.Identity.Infrastructure.Persistence;
@@ -87,7 +86,7 @@ public sealed class GetCurrentUserProfileHandler(
 
         var roles = roleRows.Select(r => r.Code).Distinct(StringComparer.Ordinal).OrderBy(x => x).ToList();
         var grantedSet = await permissionChecker.GetUserPermissionsAsync(user.Id, cancellationToken);
-        var isSuperAdmin = user.IsSuperAdmin || grantedSet.Contains(PermissionMetadata.SuperAdminWildcard);
+        var isSuperAdmin = user.IsSuperAdmin;
 
         IReadOnlyList<string> permissions = isSuperAdmin
             ? permissionProviders
@@ -135,7 +134,7 @@ public sealed class GetCurrentUserProfileHandler(
             })
             .ToList();
 
-        var tree = BuildMenuTree(filteredMenus, parentId: null);
+        var tree = BuildMenuTree(filteredMenus, parentId: null, new HashSet<long>(), 0);
 
         return Result.Success(new CurrentUserProfileDto(
             new UserSummaryDto(user.Id, user.Username, user.Nickname, user.Email, user.Avatar, user.IsActive),
@@ -145,13 +144,29 @@ public sealed class GetCurrentUserProfileHandler(
             tree));
     }
 
-    private static List<MenuTreeNodeDto> BuildMenuTree(List<Menu> menus, long? parentId)
+    private static List<MenuTreeNodeDto> BuildMenuTree(
+        List<Menu> menus,
+        long? parentId,
+        HashSet<long> activePath,
+        int depth)
     {
+        const int maxDepth = 32;
+        if (depth >= maxDepth)
+        {
+            return [];
+        }
+
         var result = new List<MenuTreeNodeDto>();
 
         foreach (var menu in menus.Where(m => m.ParentId == parentId).OrderBy(m => m.SortOrder).ThenBy(m => m.Id))
         {
-            var children = BuildMenuTree(menus, menu.Id);
+            if (!activePath.Add(menu.Id))
+            {
+                continue;
+            }
+
+            var children = BuildMenuTree(menus, menu.Id, activePath, depth + 1);
+            activePath.Remove(menu.Id);
 
             // Prune empty directory nodes that contain no accessible child pages.
             if (menu.Type == MenuType.Directory && children.Count == 0)

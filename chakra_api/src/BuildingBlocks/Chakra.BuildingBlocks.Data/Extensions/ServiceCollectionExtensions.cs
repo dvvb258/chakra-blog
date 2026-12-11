@@ -48,6 +48,11 @@ public static class ServiceCollectionExtensions
         services.TryAddSingleton<IDistributedLock, PgDistributedLock>();
         services.TryAddTransient<ModuleMigrator>();
 
+        services.AddOptions<OutboxOptions>()
+            .Bind(configuration.GetSection(OutboxOptions.SectionName))
+            .ValidateDataAnnotations()
+            .ValidateOnStart();
+
         // Register persistence interceptors as Scoped to match DbContext and scoped IPublisher/ICurrentUser lifetimes.
         services.TryAddScoped<DomainEventInterceptor>();
         services.TryAddScoped<AuditableEntityInterceptor>();

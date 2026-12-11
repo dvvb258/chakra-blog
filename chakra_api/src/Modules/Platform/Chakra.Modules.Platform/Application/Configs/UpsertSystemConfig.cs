@@ -10,7 +10,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Chakra.Modules.Platform.Application.Configs;
 
 /// <summary>
-/// Command to create or update a platform configuration entry.
+/// Command to create or update a platform configuration entry (full replacement PUT semantics).
 /// </summary>
 /// <param name="Key">Unique configuration key.</param>
 /// <param name="Value">Configuration value.</param>
@@ -78,9 +78,15 @@ public sealed class UpsertSystemConfigHandler(PlatformDbContext dbContext, ICach
         else
         {
             if (request.ExpectedVersion.HasValue)
+            {
                 dbContext.Entry(existing).Property(x => x.Version).OriginalValue = request.ExpectedVersion.Value;
+            }
 
-            existing.Update(request.Value, request.Group, request.Description, request.IsPublic);
+            existing.Update(
+                request.Value,
+                request.Group,
+                request.Description,
+                request.IsPublic);
             entity = existing;
         }
 

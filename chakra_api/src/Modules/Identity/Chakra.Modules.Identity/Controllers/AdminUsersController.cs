@@ -1,3 +1,4 @@
+using System.Text.Json.Serialization;
 using Chakra.BuildingBlocks.Web.Authorization;
 using Chakra.BuildingBlocks.Web.Controllers;
 using Chakra.Modules.Identity.Application.Users;
@@ -17,13 +18,13 @@ public sealed record CreateUserBody(
     bool IsSuperAdmin = false,
     IReadOnlyList<long>? RoleIds = null);
 
-/// <summary>HTTP body payload for updating a user.</summary>
+/// <summary>HTTP body payload for full-replacement PUT user updates.</summary>
 public sealed record UpdateUserBody(
     string Nickname,
-    string? Email = null,
-    string? Avatar = null,
-    bool IsActive = true,
-    bool IsSuperAdmin = false);
+    string? Email,
+    string? Avatar,
+    [property: JsonRequired] bool IsActive,
+    [property: JsonRequired] bool IsSuperAdmin);
 
 /// <summary>HTTP body payload for assigning user roles.</summary>
 public sealed record SetUserRolesBody(IReadOnlyList<long> RoleIds);

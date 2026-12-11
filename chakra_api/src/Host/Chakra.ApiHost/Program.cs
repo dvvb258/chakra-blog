@@ -104,12 +104,15 @@ public class Program
             // =========================================================================
             // 4. MVC Controllers, JSON Options & Native OpenAPI
             // =========================================================================
-            builder.Services.ConfigureHttpJsonOptions(options =>
+            static void ConfigureJsonSerializerOptions(System.Text.Json.JsonSerializerOptions serializerOptions)
             {
-                options.SerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
-            });
+                serializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
+            }
 
-            var mvcBuilder = builder.Services.AddControllers();
+            builder.Services.ConfigureHttpJsonOptions(options => ConfigureJsonSerializerOptions(options.SerializerOptions));
+
+            var mvcBuilder = builder.Services.AddControllers()
+                .AddJsonOptions(options => ConfigureJsonSerializerOptions(options.JsonSerializerOptions));
 
             foreach (var module in orderedModules)
             {
@@ -170,6 +173,8 @@ public class Program
 
             var eventRegistry = app.Services.GetRequiredService<IntegrationEventRegistry>();
             eventRegistry.RegisterFromAssemblies(eventAssemblies);
+
+            ModuleCompositionValidator.Validate(orderedModules, app.Services, app.Configuration);
 
             if (migrateOnly || app.Configuration.GetValue<bool>("Database:AutoMigrate"))
             {

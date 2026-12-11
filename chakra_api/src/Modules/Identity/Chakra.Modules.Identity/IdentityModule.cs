@@ -4,6 +4,7 @@ using Chakra.BuildingBlocks.Data.Extensions;
 using Chakra.BuildingBlocks.Web.Modularity;
 using Chakra.Modules.Identity.Application.Abstractions;
 using Chakra.Modules.Identity.Contracts;
+using Chakra.Modules.Identity.Infrastructure.BackgroundJobs;
 using Chakra.Modules.Identity.Infrastructure.Persistence;
 using Chakra.Modules.Identity.Infrastructure.Seeding;
 using Chakra.Modules.Identity.Infrastructure.Services;
@@ -39,11 +40,6 @@ public sealed class IdentityModule : IWebChakraModule
     {
         services.AddModuleDbContext<IdentityDbContext>(configuration, Schema, Order);
 
-        services.AddOptions<IdentityJwtOptions>()
-            .Bind(configuration.GetSection(IdentityJwtOptions.SectionName))
-            .ValidateDataAnnotations()
-            .ValidateOnStart();
-
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
         services.AddSingleton<ITokenService, JwtTokenService>();
 
@@ -55,5 +51,6 @@ public sealed class IdentityModule : IWebChakraModule
         services.AddSingleton<IPermissionDefinitionProvider, IdentityPermissionProvider>();
         services.AddSingleton<IMenuSeedProvider, IdentityMenuSeedProvider>();
         services.AddScoped<IDataSeeder, IdentityDataSeeder>();
+        services.AddHostedService<RefreshTokenCleanupHostedService>();
     }
 }

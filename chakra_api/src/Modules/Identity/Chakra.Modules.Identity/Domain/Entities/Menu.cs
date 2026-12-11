@@ -86,10 +86,10 @@ public sealed class Menu : AuditableEntity, IAggregateRoot
             ParentId = parentId,
             Title = title.Trim(),
             Type = type,
-            Path = path?.Trim(),
-            Component = component?.Trim(),
-            Icon = icon?.Trim(),
-            PermissionCode = permissionCode?.Trim(),
+            Path = NormalizeOptional(path),
+            Component = NormalizeOptional(component),
+            Icon = NormalizeOptional(icon),
+            PermissionCode = NormalizeOptional(permissionCode),
             SortOrder = sortOrder,
             IsVisible = isVisible,
         };
@@ -126,10 +126,10 @@ public sealed class Menu : AuditableEntity, IAggregateRoot
         ParentId = parentId;
         Title = title.Trim();
         Type = type;
-        Path = path?.Trim();
-        Component = component?.Trim();
-        Icon = icon?.Trim();
-        PermissionCode = permissionCode?.Trim();
+        Path = NormalizeOptional(path);
+        Component = NormalizeOptional(component);
+        Icon = NormalizeOptional(icon);
+        PermissionCode = NormalizeOptional(permissionCode);
         SortOrder = sortOrder;
         IsVisible = isVisible;
     }
@@ -154,9 +154,12 @@ public sealed class Menu : AuditableEntity, IAggregateRoot
     {
         ParentId = parentId;
         Type = type;
-        Path = path?.Trim();
-        Component = component?.Trim();
-        Icon = icon?.Trim();
-        PermissionCode = permissionCode?.Trim();
+        Path = NormalizeOptional(path);
+        Component = NormalizeOptional(component);
+        Icon = NormalizeOptional(icon);
+        PermissionCode = NormalizeOptional(permissionCode);
     }
+
+    private static string? NormalizeOptional(string? value)
+        => string.IsNullOrWhiteSpace(value) ? null : value.Trim();
 }

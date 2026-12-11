@@ -40,6 +40,10 @@ namespace Chakra.Modules.Identity.Infrastructure.Persistence.Migrations
                         .HasColumnType("character varying(2000)")
                         .HasColumnName("last_error");
 
+                    b.Property<Guid?>("LeaseToken")
+                        .HasColumnType("uuid")
+                        .HasColumnName("lease_token");
+
                     b.Property<DateTimeOffset?>("LockedUntil")
                         .HasColumnType("timestamp with time zone")
                         .HasColumnName("locked_until");
@@ -231,11 +235,21 @@ namespace Chakra.Modules.Identity.Infrastructure.Persistence.Migrations
                         .HasColumnType("bigint")
                         .HasColumnName("user_id");
 
+                    b.Property<int>("Version")
+                        .IsConcurrencyToken()
+                        .HasColumnType("integer")
+                        .HasColumnName("version");
+
                     b.HasKey("Id")
                         .HasName("pk_refresh_tokens");
 
                     b.HasIndex("ExpiresAt")
                         .HasDatabaseName("ix_refresh_tokens_expires_at");
+
+                    b.HasIndex("FamilyId")
+                        .IsUnique()
+                        .HasDatabaseName("ix_refresh_tokens_family_id")
+                        .HasFilter("revoked_at IS NULL");
 
                     b.HasIndex("TokenHash")
                         .IsUnique()
@@ -501,6 +515,69 @@ namespace Chakra.Modules.Identity.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_user_roles_user_id_role_id");
 
                     b.ToTable("user_roles", "identity");
+                });
+
+            modelBuilder.Entity("Chakra.Modules.Identity.Domain.Entities.Menu", b =>
+                {
+                    b.HasOne("Chakra.Modules.Identity.Domain.Entities.Menu", null)
+                        .WithMany()
+                        .HasForeignKey("ParentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("fk_menus_menus_parent_id");
+                });
+
+            modelBuilder.Entity("Chakra.Modules.Identity.Domain.Entities.RefreshToken", b =>
+                {
+                    b.HasOne("Chakra.Modules.Identity.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_refresh_tokens_users_user_id");
+                });
+
+            modelBuilder.Entity("Chakra.Modules.Identity.Domain.Entities.RoleMenu", b =>
+                {
+                    b.HasOne("Chakra.Modules.Identity.Domain.Entities.Menu", null)
+                        .WithMany()
+                        .HasForeignKey("MenuId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_role_menus_menus_menu_id");
+
+                    b.HasOne("Chakra.Modules.Identity.Domain.Entities.Role", null)
+                        .WithMany()
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_role_menus_roles_role_id");
+                });
+
+            modelBuilder.Entity("Chakra.Modules.Identity.Domain.Entities.RolePermission", b =>
+                {
+                    b.HasOne("Chakra.Modules.Identity.Domain.Entities.Role", null)
+                        .WithMany()
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_role_permissions_roles_role_id");
+                });
+
+            modelBuilder.Entity("Chakra.Modules.Identity.Domain.Entities.UserRole", b =>
+                {
+                    b.HasOne("Chakra.Modules.Identity.Domain.Entities.Role", null)
+                        .WithMany()
+                        .HasForeignKey("RoleId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_user_roles_roles_role_id");
+
+                    b.HasOne("Chakra.Modules.Identity.Domain.Entities.User", null)
+                        .WithMany()
+                        .HasForeignKey("UserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("fk_user_roles_users_user_id");
                 });
 #pragma warning restore 612, 618
         }

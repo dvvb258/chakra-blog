@@ -48,10 +48,19 @@ public sealed class RefreshTokenConfiguration : IEntityTypeConfiguration<Refresh
         builder.Property(x => x.CreatedAt).IsRequired();
         builder.Property(x => x.ReplacedByTokenHash).HasMaxLength(128);
         builder.Property(x => x.RevokeReason).HasMaxLength(128);
+        builder.Property(x => x.Version).IsConcurrencyToken();
 
         builder.HasIndex(x => x.TokenHash).IsUnique();
+        builder.HasIndex(x => x.FamilyId)
+            .IsUnique()
+            .HasFilter("revoked_at IS NULL");
         builder.HasIndex(x => new { x.UserId, x.FamilyId });
         builder.HasIndex(x => x.ExpiresAt);
+
+        builder.HasOne<User>()
+            .WithMany()
+            .HasForeignKey(x => x.UserId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }
 
@@ -86,6 +95,16 @@ public sealed class UserRoleConfiguration : IEntityTypeConfiguration<UserRole>
 
         builder.HasIndex(x => new { x.UserId, x.RoleId }).IsUnique();
         builder.HasIndex(x => x.RoleId);
+
+        builder.HasOne<User>()
+            .WithMany()
+            .HasForeignKey(x => x.UserId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<Role>()
+            .WithMany()
+            .HasForeignKey(x => x.RoleId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }
 
@@ -112,6 +131,11 @@ public sealed class MenuConfiguration : IEntityTypeConfiguration<Menu>
             .HasFilter("is_del = false");
 
         builder.HasIndex(x => new { x.ParentId, x.SortOrder });
+
+        builder.HasOne<Menu>()
+            .WithMany()
+            .HasForeignKey(x => x.ParentId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }
 
@@ -126,6 +150,16 @@ public sealed class RoleMenuConfiguration : IEntityTypeConfiguration<RoleMenu>
 
         builder.HasIndex(x => new { x.RoleId, x.MenuId }).IsUnique();
         builder.HasIndex(x => x.MenuId);
+
+        builder.HasOne<Role>()
+            .WithMany()
+            .HasForeignKey(x => x.RoleId)
+            .OnDelete(DeleteBehavior.Restrict);
+
+        builder.HasOne<Menu>()
+            .WithMany()
+            .HasForeignKey(x => x.MenuId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }
 
@@ -140,5 +174,10 @@ public sealed class RolePermissionConfiguration : IEntityTypeConfiguration<RoleP
 
         builder.Property(x => x.PermissionCode).IsRequired().HasMaxLength(128);
         builder.HasIndex(x => new { x.RoleId, x.PermissionCode }).IsUnique();
+
+        builder.HasOne<Role>()
+            .WithMany()
+            .HasForeignKey(x => x.RoleId)
+            .OnDelete(DeleteBehavior.Restrict);
     }
 }

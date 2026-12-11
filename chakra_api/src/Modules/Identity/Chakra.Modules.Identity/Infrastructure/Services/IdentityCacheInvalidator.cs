@@ -29,9 +29,10 @@ public sealed class IdentityCacheInvalidator(IdentityDbContext dbContext, ICache
             .Distinct()
             .ToListAsync(cancellationToken);
 
-        foreach (var userId in userIds)
+        foreach (var batch in userIds.Chunk(50))
         {
-            await cacheService.RemoveAsync(IdentityCacheKeys.UserPermissions(userId), cancellationToken);
+            await Task.WhenAll(batch.Select(userId =>
+                cacheService.RemoveAsync(IdentityCacheKeys.UserPermissions(userId), cancellationToken)));
         }
     }
 }

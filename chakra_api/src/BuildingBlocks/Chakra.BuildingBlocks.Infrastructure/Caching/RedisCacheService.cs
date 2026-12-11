@@ -76,10 +76,10 @@ public sealed class RedisCacheService : ICacheService, IDisposable
             return localValue;
         }
 
-        var (found, remoteValue) = await TryGetRedisAsync<T>(prefixedKey);
+        var (found, remoteValue, remainingTtl) = await TryGetRedisAsync<T>(prefixedKey);
         if (found)
         {
-            SetLocal(prefixedKey, remoteValue, expiration: null);
+            SetLocal(prefixedKey, remoteValue, remainingTtl);
             return remoteValue;
         }
 
@@ -102,10 +102,10 @@ public sealed class RedisCacheService : ICacheService, IDisposable
             return localValue!;
         }
 
-        var (found, remoteValue) = await TryGetRedisAsync<T>(prefixedKey);
+        var (found, remoteValue, remainingTtl) = await TryGetRedisAsync<T>(prefixedKey);
         if (found)
         {
-            SetLocal(prefixedKey, remoteValue, expiration);
+            SetLocal(prefixedKey, remoteValue, remainingTtl ?? expiration);
             return remoteValue!;
         }
 
@@ -118,15 +118,54 @@ public sealed class RedisCacheService : ICacheService, IDisposable
                 return localValue!;
             }
 
-            (found, remoteValue) = await TryGetRedisAsync<T>(prefixedKey);
+            (found, remoteValue, remainingTtl) = await TryGetRedisAsync<T>(prefixedKey);
             if (found)
             {
-                SetLocal(prefixedKey, remoteValue, expiration);
+                SetLocal(prefixedKey, remoteValue, remainingTtl ?? expiration);
                 return remoteValue!;
             }
 
             var value = await factory(cancellationToken);
             await SetAsync(key, value, expiration, cancellationToken);
+            return value;
+        }
+        finally
+        {
+            stripe.Release();
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<T> GetOrSetDistributedAsync<T>(
+        string key,
+        Func<CancellationToken, Task<T>> factory,
+        TimeSpan? expiration = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(key);
+        ArgumentNullException.ThrowIfNull(factory);
+
+        var prefixedKey = FormatKey(key);
+        var (found, remoteValue, _) = await TryGetRedisAsync<T>(prefixedKey);
+        if (found)
+        {
+            return remoteValue!;
+        }
+
+        var stripe = GetStripe(key);
+        await stripe.WaitAsync(cancellationToken);
+        try
+        {
+            (found, remoteValue, _) = await TryGetRedisAsync<T>(prefixedKey);
+            if (found)
+            {
+                return remoteValue!;
+            }
+
+            var value = await factory(cancellationToken);
+            var ttl = ResolveExpiration(expiration);
+            var json = JsonSerializer.Serialize(new CacheEnvelope<T>(value), SerializerOptions);
+            await _redis.GetDatabase().StringSetAsync(prefixedKey, json, ttl);
             return value;
         }
         finally
@@ -247,16 +286,16 @@ public sealed class RedisCacheService : ICacheService, IDisposable
         });
     }
 
-    private async Task<(bool Found, T? Value)> TryGetRedisAsync<T>(string prefixedKey)
+    private async Task<(bool Found, T? Value, TimeSpan? Expiry)> TryGetRedisAsync<T>(string prefixedKey)
     {
-        var raw = await _redis.GetDatabase().StringGetAsync(prefixedKey);
-        if (!raw.HasValue)
+        var result = await _redis.GetDatabase().StringGetWithExpiryAsync(prefixedKey);
+        if (!result.Value.HasValue)
         {
-            return (false, default);
+            return (false, default, null);
         }
 
-        var envelope = JsonSerializer.Deserialize<CacheEnvelope<T>>(raw.ToString(), SerializerOptions);
-        return envelope is null ? (false, default) : (true, envelope.Value);
+        var envelope = JsonSerializer.Deserialize<CacheEnvelope<T>>(result.Value.ToString(), SerializerOptions);
+        return envelope is null ? (false, default, null) : (true, envelope.Value, result.Expiry);
     }
 
     private TimeSpan ResolveExpiration(TimeSpan? expiration) =>

@@ -7,7 +7,9 @@ using Microsoft.EntityFrameworkCore;
 namespace Chakra.Modules.Identity.Application.Auth;
 
 /// <summary>
-/// Command to log out the current user, revoking active refresh tokens and invalidating active access tokens.
+/// Command to log out the current user.
+/// When <paramref name="RefreshToken"/> is provided, revokes only that session's refresh token family without disrupting other devices.
+/// When omitted, revokes all active refresh tokens and invalidates all active access tokens across all devices.
 /// </summary>
 /// <param name="UserId">Authenticated user identifier.</param>
 /// <param name="RefreshToken">Optional specific refresh token to revoke; if omitted, all user sessions are revoked.</param>
@@ -52,18 +54,20 @@ public sealed class LogoutHandler(
                 {
                     token.Revoke(utcNow, "User logged out");
                 }
-            }
-        }
-        else
-        {
-            var activeTokens = await dbContext.RefreshTokens
-                .Where(rt => rt.UserId == request.UserId && rt.RevokedAt == null)
-                .ToListAsync(cancellationToken);
 
-            foreach (var token in activeTokens)
-            {
-                token.Revoke(utcNow, "User logged out all sessions");
+                await dbContext.SaveChangesAsync(cancellationToken);
             }
+
+            return Result.Success();
+        }
+
+        var activeTokens = await dbContext.RefreshTokens
+            .Where(rt => rt.UserId == request.UserId && rt.RevokedAt == null)
+            .ToListAsync(cancellationToken);
+
+        foreach (var token in activeTokens)
+        {
+            token.Revoke(utcNow, "User logged out all sessions");
         }
 
         user.InvalidateTokens(utcNow);

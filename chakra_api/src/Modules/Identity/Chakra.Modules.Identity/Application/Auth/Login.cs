@@ -76,6 +76,11 @@ public sealed class LoginHandler(
                 "This user account has been disabled.");
         }
 
+        if (passwordHasher.NeedsRehash(user.PasswordHash))
+        {
+            user.UpgradePasswordHash(passwordHasher.HashPassword(request.Password));
+        }
+
         var roleCodes = await (
             from ur in dbContext.UserRoles.AsNoTracking()
             join r in dbContext.Roles.AsNoTracking() on ur.RoleId equals r.Id
