@@ -47,8 +47,6 @@ public class InfrastructureAndSecurityTests
         public string Username => "alice";
 
         public bool IsAuthenticated => true;
-
-        public bool IsInRole(string role) => false;
     }
 
     private sealed class RecordingAuditLogQueue : IAuditLogQueue

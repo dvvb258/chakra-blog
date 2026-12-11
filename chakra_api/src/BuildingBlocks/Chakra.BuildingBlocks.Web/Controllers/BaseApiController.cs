@@ -1,8 +1,7 @@
 using Chakra.BuildingBlocks.Core.Application.Results;
-using Chakra.BuildingBlocks.Web.Middleware;
+using Chakra.BuildingBlocks.Web.Extensions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Chakra.BuildingBlocks.Web.Controllers;
 
@@ -13,18 +12,6 @@ namespace Chakra.BuildingBlocks.Web.Controllers;
 [Route("api/[controller]")]
 public abstract class BaseApiController : ControllerBase
 {
-    /// <summary>
-    /// Returns a standardized 200 OK response envelope.
-    /// </summary>
-    /// <typeparam name="T">Payload type.</typeparam>
-    /// <param name="data">Response payload.</param>
-    /// <param name="message">Human-readable status message.</param>
-    /// <returns>Formatted <see cref="OkObjectResult"/>.</returns>
-    protected IActionResult Success<T>(T data, string message = "Success")
-    {
-        return Ok(ApiResult<T>.Success(data, message, GetTraceId(), GetUtcNow()));
-    }
-
     /// <summary>
     /// Converts a non-generic application <see cref="Result"/> into an HTTP <see cref="IActionResult"/>
     /// wrapped in <see cref="ApiResult{T}"/>.
@@ -86,16 +73,7 @@ public abstract class BaseApiController : ControllerBase
         return StatusCode(statusCode, payload);
     }
 
-    private string GetTraceId()
-    {
-        return HttpContext?.Items[TraceContextMiddleware.TraceIdItemKey] as string
-            ?? HttpContext?.TraceIdentifier
-            ?? string.Empty;
-    }
+    private string GetTraceId() => HttpContext?.GetTraceId() ?? string.Empty;
 
-    private DateTimeOffset GetUtcNow()
-    {
-        var timeProvider = HttpContext?.RequestServices?.GetService<TimeProvider>() ?? TimeProvider.System;
-        return timeProvider.GetUtcNow();
-    }
+    private DateTimeOffset GetUtcNow() => HttpContext?.GetUtcNow() ?? TimeProvider.System.GetUtcNow();
 }

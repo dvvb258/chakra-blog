@@ -117,6 +117,7 @@ public abstract class ModuleDbContext : DbContext
 
     private void RollbackStagedOutboxMessages()
     {
+        // Ensures staged outbox messages are restored even when a provider (e.g., EF InMemory) throws before SaveChangesFailed.
         var interceptors = this.GetService<IDbContextOptions>()
             .FindExtension<CoreOptionsExtension>()?
             .Interceptors?

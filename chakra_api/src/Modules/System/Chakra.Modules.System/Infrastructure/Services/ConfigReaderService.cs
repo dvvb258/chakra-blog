@@ -17,7 +17,7 @@ public sealed class ConfigReaderService(SystemDbContext dbContext, ICacheService
         var normalizedKey = key.Trim();
 
         return await cacheService.GetOrSetAsync<string?>(
-            $"platform:config:{normalizedKey}",
+            SystemCacheKeys.Config(normalizedKey),
             async ct => await dbContext.SystemConfigs
                 .AsNoTracking()
                 .Where(x => x.Key == normalizedKey)

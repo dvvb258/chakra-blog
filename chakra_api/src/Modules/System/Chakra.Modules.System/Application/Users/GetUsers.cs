@@ -75,9 +75,7 @@ public sealed class GetUsersHandler(IDbConnectionFactory connectionFactory)
         GetUsersQuery request,
         CancellationToken cancellationToken)
     {
-        var safePageIndex = Math.Max(1, request.PageIndex);
-        var safePageSize = Math.Clamp(request.PageSize, 1, 100);
-        var offset = PaginationHelper.CalculateOffset(safePageIndex, safePageSize);
+        var offset = (long)(request.PageIndex - 1) * request.PageSize;
 
         var parameters = new DynamicParameters();
         var conditions = new List<string> { "is_del = false" };
@@ -94,7 +92,7 @@ public sealed class GetUsersHandler(IDbConnectionFactory connectionFactory)
             parameters.Add("isActive", request.IsActive.Value);
         }
 
-        parameters.Add("limit", safePageSize);
+        parameters.Add("limit", request.PageSize);
         parameters.Add("offset", offset);
 
         var whereClause = $"WHERE {string.Join(" AND ", conditions)}";
@@ -123,8 +121,8 @@ public sealed class GetUsersHandler(IDbConnectionFactory connectionFactory)
         {
             Items = items,
             Total = total,
-            PageIndex = safePageIndex,
-            PageSize = safePageSize,
+            PageIndex = request.PageIndex,
+            PageSize = request.PageSize,
         });
     }
 }

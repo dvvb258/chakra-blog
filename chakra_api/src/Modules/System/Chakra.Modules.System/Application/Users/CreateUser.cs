@@ -66,7 +66,7 @@ public sealed class CreateUserHandler(
             permissionChecker,
             cancellationToken);
 
-        if (request.IsSuperAdmin && !IdentityAuthorityGuard.CanManageSuperAdmins(callerPerms))
+        if (request.IsSuperAdmin && !IdentityAuthorityGuard.IsSuperAdminCaller(callerPerms))
         {
             return Result<UserSummaryDto>.Forbidden(
                 "IDENTITY.FORBIDDEN_SUPER_ADMIN",

@@ -1,6 +1,7 @@
 using Chakra.BuildingBlocks.Core.Abstractions;
 using Chakra.BuildingBlocks.Core.Application.Results;
 using Chakra.BuildingBlocks.Core.Exceptions;
+using Chakra.BuildingBlocks.Web.Extensions;
 using Chakra.BuildingBlocks.Web.Identity;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
@@ -42,8 +43,7 @@ public sealed class GlobalExceptionHandler : IExceptionHandler
         Exception exception,
         CancellationToken cancellationToken)
     {
-        var traceId = httpContext.Items[TraceContextMiddleware.TraceIdItemKey] as string
-            ?? httpContext.TraceIdentifier;
+        var traceId = httpContext.GetTraceId();
         var utcNow = _timeProvider.GetUtcNow();
 
         var (statusCode, payload) = exception switch

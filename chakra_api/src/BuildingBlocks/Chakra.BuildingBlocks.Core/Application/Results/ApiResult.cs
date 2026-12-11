@@ -34,7 +34,7 @@ public class ApiResult<T>
     /// <summary>
     /// UTC timestamp of the response (serialized as ISO-8601 UTC string).
     /// </summary>
-    public DateTimeOffset Timestamp { get; set; } = TimeProvider.System.GetUtcNow();
+    public DateTimeOffset Timestamp { get; set; }
 
     /// <summary>
     /// Creates a successful response envelope.

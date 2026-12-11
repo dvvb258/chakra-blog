@@ -36,8 +36,6 @@ public class PlatformAndLoggingTests
         public string Username => "admin";
 
         public bool IsAuthenticated => true;
-
-        public bool IsInRole(string role) => true;
     }
 
     [Fact]

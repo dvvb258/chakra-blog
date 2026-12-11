@@ -66,7 +66,7 @@ public sealed class SystemDataSeeder : IDataSeeder
         await EnsureDefaultConfigsAsync(cancellationToken);
         var superAdminRole = await EnsureBuiltInRolesAsync(cancellationToken);
         await EnsureDefaultSuperAdminAsync(superAdminRole.Id, cancellationToken);
-        var validPermissions = CollectRegisteredPermissionCodes();
+        var validPermissions = IdentityAuthorityGuard.CollectPermissionCodes(_permissionProviders);
         var allMenus = await SyncMenusAsync(validPermissions, cancellationToken);
         await SyncPermissionBindingsAsync(superAdminRole.Id, allMenus, validPermissions, cancellationToken);
     }
@@ -100,13 +100,6 @@ public sealed class SystemDataSeeder : IDataSeeder
         _dbContext.SystemConfigs.AddRange(toInsert);
         await _dbContext.SaveChangesAsync(cancellationToken);
     }
-
-    private HashSet<string> CollectRegisteredPermissionCodes() =>
-        _permissionProviders
-            .SelectMany(p => p.GetPermissions())
-            .Select(p => p.Code)
-            .Distinct(StringComparer.Ordinal)
-            .ToHashSet(StringComparer.Ordinal);
 
     private async Task<Role> EnsureBuiltInRolesAsync(CancellationToken cancellationToken)
     {

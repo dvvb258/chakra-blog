@@ -10,8 +10,6 @@ using Chakra.BuildingBlocks.Web.Extensions;
 using Chakra.BuildingBlocks.Web.Middleware;
 using Chakra.BuildingBlocks.Web.Modularity;
 using Chakra.BuildingBlocks.Web.OpenApi;
-using Chakra.Modules.Logging;
-using Chakra.Modules.System;
 using FluentValidation;
 using MediatR;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -72,9 +70,7 @@ public class Program
             // =========================================================================
             // 2. Module Registry (Discover Compiled Modules + Runtime Filter)
             // =========================================================================
-            var candidateModules = ModuleCatalog.DiscoverCandidateModules(
-                new SystemModule(),
-                new LoggingModule());
+            var candidateModules = ModuleCatalog.DiscoverCandidateModules();
             var orderedModules = ModuleCatalog.SelectActiveModules(candidateModules, builder.Configuration);
             var moduleCatalog = new ModuleCatalog(orderedModules);
             builder.Services.AddSingleton<IModuleCatalog>(moduleCatalog);
@@ -154,13 +150,6 @@ public class Program
             }
 
             await using var app = builder.Build();
-
-            // Fail-fast check ensuring core security validators are wired in DI before serving requests.
-            using (var startupScope = app.Services.CreateScope())
-            {
-                _ = startupScope.ServiceProvider.GetRequiredService<IUserAccessValidator>();
-                _ = startupScope.ServiceProvider.GetRequiredService<IPermissionChecker>();
-            }
 
             // Scan and validate [EventName] contracts across loaded application and contract assemblies at startup.
             var eventAssemblies = orderedModules

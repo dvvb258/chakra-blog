@@ -8,10 +8,18 @@ using Microsoft.EntityFrameworkCore;
 namespace Chakra.Modules.System.Application.Abstractions;
 
 /// <summary>
-/// Shared privilege-escalation and super-admin protection checks across Identity user and role handlers.
+/// Shared privilege-escalation, system-role protection, and super-admin safeguards across System RBAC handlers.
 /// </summary>
 internal static class IdentityAuthorityGuard
 {
+    internal const string SuperAdminMutationLockKey = "identity:super_admin:mutation";
+
+    internal static HashSet<string> CollectPermissionCodes(IEnumerable<IPermissionDefinitionProvider> providers) =>
+        providers
+            .SelectMany(p => p.GetPermissions())
+            .Select(p => p.Code)
+            .ToHashSet(StringComparer.Ordinal);
+
     internal static async Task<IReadOnlySet<string>> GetCallerPermissionsAsync(
         ICurrentUser currentUser,
         IPermissionChecker permissionChecker,
@@ -28,8 +36,47 @@ internal static class IdentityAuthorityGuard
     internal static bool IsSuperAdminCaller(IReadOnlySet<string> callerPermissions)
         => callerPermissions.Contains(PermissionMetadata.SuperAdminWildcard);
 
-    internal static bool CanManageSuperAdmins(IReadOnlySet<string> callerPermissions)
-        => IsSuperAdminCaller(callerPermissions);
+    internal static async Task<Result?> EnsureCanModifyRoleAsync(
+        ICurrentUser currentUser,
+        IPermissionChecker permissionChecker,
+        string roleCode,
+        bool isSystem,
+        CancellationToken cancellationToken)
+    {
+        if (string.Equals(roleCode, IdentityRoleCodes.SuperAdmin, StringComparison.Ordinal))
+        {
+            return Result.Failure("IDENTITY.SYSTEM_ROLE_LOCKED", "The built-in super_admin role cannot be modified.");
+        }
+
+        if (isSystem)
+        {
+            var callerPerms = await GetCallerPermissionsAsync(currentUser, permissionChecker, cancellationToken);
+            if (!IsSuperAdminCaller(callerPerms))
+            {
+                return Result.Forbidden("IDENTITY.SYSTEM_ROLE_LOCKED", "Only super-administrators can modify built-in system roles.");
+            }
+        }
+
+        return null;
+    }
+
+    internal static Result? ValidateSystemRoleModification(
+        string roleCode,
+        bool isSystem,
+        IReadOnlySet<string> callerPermissions)
+    {
+        if (string.Equals(roleCode, IdentityRoleCodes.SuperAdmin, StringComparison.Ordinal))
+        {
+            return Result.Failure("IDENTITY.SYSTEM_ROLE_LOCKED", "The built-in super_admin role cannot be modified.");
+        }
+
+        if (isSystem && !IsSuperAdminCaller(callerPermissions))
+        {
+            return Result.Forbidden("IDENTITY.SYSTEM_ROLE_LOCKED", "Only super-administrators can modify built-in system roles.");
+        }
+
+        return null;
+    }
 
     internal static async Task<Result?> ValidateRoleAssignmentAsync(
         SystemDbContext dbContext,
@@ -54,7 +101,7 @@ internal static class IdentityAuthorityGuard
         }
 
         if (roles.Any(r => string.Equals(r.Code, IdentityRoleCodes.SuperAdmin, StringComparison.Ordinal))
-            && !CanManageSuperAdmins(callerPermissions))
+            && !IsSuperAdminCaller(callerPermissions))
         {
             return Result.Forbidden(
                 "IDENTITY.FORBIDDEN_SUPER_ADMIN_ROLE",

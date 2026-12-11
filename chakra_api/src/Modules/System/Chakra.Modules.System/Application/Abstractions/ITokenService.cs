@@ -26,9 +26,8 @@ public interface ITokenService
     /// Generates a new access token and refresh token pair for the specified user.
     /// </summary>
     /// <param name="user">Authenticated user aggregate.</param>
-    /// <param name="roles">Role codes assigned to the user.</param>
     /// <returns>Generated token pair and hashes.</returns>
-    GeneratedTokenPair GenerateTokenPair(User user, IEnumerable<string> roles);
+    GeneratedTokenPair GenerateTokenPair(User user);
 
     /// <summary>
     /// Computes the deterministic SHA-256 hash of a raw refresh token for lookup.

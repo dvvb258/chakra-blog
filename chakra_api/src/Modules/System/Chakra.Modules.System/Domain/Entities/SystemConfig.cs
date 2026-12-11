@@ -5,7 +5,7 @@ using Chakra.Modules.System.Contracts;
 namespace Chakra.Modules.System.Domain.Entities;
 
 /// <summary>
-/// Dynamic platform configuration entry stored in <c>platform.system_configs</c>.
+/// Dynamic platform configuration entry stored in <c>system.system_configs</c>.
 /// </summary>
 public sealed class SystemConfig : AuditableEntity, IAggregateRoot
 {

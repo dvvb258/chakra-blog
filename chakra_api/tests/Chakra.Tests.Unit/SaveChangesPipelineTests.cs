@@ -36,8 +36,6 @@ public class SaveChangesPipelineTests
         public string Username { get; init; } = "tester";
 
         public bool IsAuthenticated { get; init; } = true;
-
-        public bool IsInRole(string role) => false;
     }
 
     private sealed record OrderCreatedDomainEvent(long OrderId, bool TriggerInfiniteLoop = false) : IDomainEvent;

@@ -25,7 +25,7 @@ public sealed class UserAccessValidator(SystemDbContext dbContext, ICacheService
         }
 
         var snapshot = await cacheService.GetOrSetDistributedAsync<CachedUserAccess?>(
-            IdentityCacheKeys.UserAccess(userId),
+            SystemCacheKeys.UserAccess(userId),
             async ct => await dbContext.Users
                 .AsNoTracking()
                 .Where(u => u.Id == userId)

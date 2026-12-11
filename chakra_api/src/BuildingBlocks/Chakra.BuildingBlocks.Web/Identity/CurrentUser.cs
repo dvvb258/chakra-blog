@@ -48,16 +48,4 @@ public sealed class CurrentUser : ICurrentUser
     /// <inheritdoc />
     public bool IsAuthenticated =>
         _httpContextAccessor.HttpContext?.User.Identity?.IsAuthenticated ?? false;
-
-    /// <inheritdoc />
-    public bool IsInRole(string role)
-    {
-        var user = _httpContextAccessor.HttpContext?.User;
-        if (user is null || string.IsNullOrWhiteSpace(role))
-        {
-            return false;
-        }
-
-        return user.IsInRole(role.Trim());
-    }
 }

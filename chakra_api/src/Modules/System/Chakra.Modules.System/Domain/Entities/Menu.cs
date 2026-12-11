@@ -5,7 +5,7 @@ using Chakra.BuildingBlocks.Core.Exceptions;
 namespace Chakra.Modules.System.Domain.Entities;
 
 /// <summary>
-/// Dynamic navigation menu / button permission node stored in <c>identity.menus</c>.
+/// Dynamic navigation menu / button permission node stored in <c>system.menus</c>.
 /// </summary>
 public sealed class Menu : AuditableEntity, IAggregateRoot
 {

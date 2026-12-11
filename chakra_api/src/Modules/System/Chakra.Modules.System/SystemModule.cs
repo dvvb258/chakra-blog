@@ -49,7 +49,6 @@ public sealed class SystemModule : IWebChakraModule
         services.AddScoped<IConfigReader, ConfigReaderService>();
         services.AddScoped<IUserAccessValidator, UserAccessValidator>();
         services.AddScoped<IPermissionChecker, PermissionChecker>();
-        services.AddScoped<IIdentityCacheInvalidator, IdentityCacheInvalidator>();
         services.AddScoped<IUserLookupService, UserLookupService>();
 
         services.AddSingleton<IPermissionDefinitionProvider, SystemPermissionProvider>();

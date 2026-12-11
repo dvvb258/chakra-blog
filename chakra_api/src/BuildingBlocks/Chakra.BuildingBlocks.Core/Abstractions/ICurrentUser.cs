@@ -19,11 +19,4 @@ public interface ICurrentUser
     /// Indicates whether the current request is authenticated.
     /// </summary>
     bool IsAuthenticated { get; }
-
-    /// <summary>
-    /// Checks whether the current user belongs to the specified role.
-    /// </summary>
-    /// <param name="role">Role code.</param>
-    /// <returns><c>true</c> if the user has the role; otherwise <c>false</c>.</returns>
-    bool IsInRole(string role);
 }

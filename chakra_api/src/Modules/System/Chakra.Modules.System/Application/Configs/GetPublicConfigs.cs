@@ -2,6 +2,7 @@ using Chakra.BuildingBlocks.Core.Abstractions;
 using Chakra.BuildingBlocks.Core.Application.CQRS;
 using Chakra.BuildingBlocks.Core.Application.Results;
 using Chakra.Modules.System.Infrastructure.Persistence;
+using Chakra.Modules.System.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace Chakra.Modules.System.Application.Configs;
@@ -23,7 +24,7 @@ public sealed class GetPublicConfigsHandler(SystemDbContext dbContext, ICacheSer
         CancellationToken cancellationToken)
     {
         var map = await cacheService.GetOrSetAsync<IReadOnlyDictionary<string, string>>(
-            "platform:configs:public",
+            SystemCacheKeys.PublicConfigs,
             async ct => await dbContext.SystemConfigs
                 .AsNoTracking()
                 .Where(x => x.IsPublic)

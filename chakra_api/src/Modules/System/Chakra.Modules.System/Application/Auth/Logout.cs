@@ -1,7 +1,9 @@
+using Chakra.BuildingBlocks.Core.Abstractions;
 using Chakra.BuildingBlocks.Core.Application.CQRS;
 using Chakra.BuildingBlocks.Core.Application.Results;
 using Chakra.Modules.System.Application.Abstractions;
 using Chakra.Modules.System.Infrastructure.Persistence;
+using Chakra.Modules.System.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace Chakra.Modules.System.Application.Auth;
@@ -21,7 +23,7 @@ public sealed record LogoutCommand(long UserId, string? RefreshToken = null) : I
 public sealed class LogoutHandler(
     SystemDbContext dbContext,
     ITokenService tokenService,
-    IIdentityCacheInvalidator cacheInvalidator,
+    ICacheService cacheService,
     TimeProvider timeProvider)
     : ICommandHandler<LogoutCommand, Result>
 {
@@ -73,8 +75,8 @@ public sealed class LogoutHandler(
         user.InvalidateTokens(utcNow);
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        await cacheInvalidator.InvalidateUserAccessAsync(user.Id, cancellationToken);
-        await cacheInvalidator.InvalidateUserPermissionsAsync(user.Id, cancellationToken);
+        await cacheService.RemoveAsync(SystemCacheKeys.UserAccess(user.Id), cancellationToken);
+        await cacheService.RemoveAsync(SystemCacheKeys.UserPermissions(user.Id), cancellationToken);
 
         return Result.Success();
     }

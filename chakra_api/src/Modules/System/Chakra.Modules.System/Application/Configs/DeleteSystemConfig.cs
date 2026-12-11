@@ -2,6 +2,7 @@ using Chakra.BuildingBlocks.Core.Abstractions;
 using Chakra.BuildingBlocks.Core.Application.CQRS;
 using Chakra.BuildingBlocks.Core.Application.Results;
 using Chakra.Modules.System.Infrastructure.Persistence;
+using Chakra.Modules.System.Infrastructure.Services;
 using Microsoft.EntityFrameworkCore;
 
 namespace Chakra.Modules.System.Application.Configs;
@@ -31,8 +32,8 @@ public sealed class DeleteSystemConfigHandler(SystemDbContext dbContext, ICacheS
         entity.SoftDelete();
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        await cacheService.RemoveAsync($"platform:config:{normalizedKey}", cancellationToken);
-        await cacheService.RemoveAsync("platform:configs:public", cancellationToken);
+        await cacheService.RemoveAsync(SystemCacheKeys.Config(normalizedKey), cancellationToken);
+        await cacheService.RemoveAsync(SystemCacheKeys.PublicConfigs, cancellationToken);
 
         return Result.Success();
     }

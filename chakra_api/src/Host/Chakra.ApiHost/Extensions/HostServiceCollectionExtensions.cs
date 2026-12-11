@@ -4,11 +4,11 @@ using System.Text;
 using System.Threading.RateLimiting;
 using Chakra.BuildingBlocks.Core.Abstractions;
 using Chakra.BuildingBlocks.Core.Application.Results;
-using Chakra.BuildingBlocks.Core.Common;
 using Chakra.BuildingBlocks.Core.Domain;
 using Chakra.BuildingBlocks.Core.Options;
 using Chakra.BuildingBlocks.Data.Migrations;
 using Chakra.BuildingBlocks.Data.Providers.PostgreSql;
+using Chakra.BuildingBlocks.Web.Extensions;
 using Chakra.BuildingBlocks.Web.Middleware;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -97,10 +97,10 @@ public static class HostServiceCollectionExtensions
         IConfiguration configuration)
     {
         var jwtSettings = configuration.GetSection(JwtOptions.SectionName).Get<JwtOptions>() ?? new JwtOptions();
-        if (ConfigurationSecrets.IsPlaceholder(jwtSettings.Secret) || jwtSettings.Secret.Length < 32)
+        var jwtValidation = new JwtOptionsValidator().Validate(Options.DefaultName, jwtSettings);
+        if (jwtValidation.Failed)
         {
-            throw new InvalidOperationException(
-                "JwtSettings:Secret must be configured with a non-placeholder key of at least 32 characters.");
+            throw new InvalidOperationException(jwtValidation.FailureMessage);
         }
 
         var signingKey = new SymmetricSecurityKey(Encoding.UTF8.GetBytes(jwtSettings.Secret));
@@ -167,35 +167,19 @@ public static class HostServiceCollectionExtensions
                     OnChallenge = async context =>
                     {
                         context.HandleResponse();
-                        context.Response.StatusCode = StatusCodes.Status401Unauthorized;
-                        var traceId = context.HttpContext.Items[TraceContextMiddleware.TraceIdItemKey] as string
-                            ?? context.HttpContext.TraceIdentifier;
-                        var timeProvider = context.HttpContext.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
-
-                        await context.Response.WriteAsJsonAsync(
-                            ApiResult<object?>.Fail(
-                                "Authentication is required or token is invalid.",
-                                StatusCodes.Status401Unauthorized,
-                                traceId,
-                                "AUTH.UNAUTHORIZED",
-                                timestamp: timeProvider.GetUtcNow()),
-                            context.HttpContext.RequestAborted);
+                        await context.HttpContext.WriteApiErrorAsync(
+                            StatusCodes.Status401Unauthorized,
+                            "Authentication is required or token is invalid.",
+                            "AUTH.UNAUTHORIZED",
+                            cancellationToken: context.HttpContext.RequestAborted);
                     },
                     OnForbidden = async context =>
                     {
-                        context.Response.StatusCode = StatusCodes.Status403Forbidden;
-                        var traceId = context.HttpContext.Items[TraceContextMiddleware.TraceIdItemKey] as string
-                            ?? context.HttpContext.TraceIdentifier;
-                        var timeProvider = context.HttpContext.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
-
-                        await context.Response.WriteAsJsonAsync(
-                            ApiResult<object?>.Fail(
-                                "You do not have permission to access this resource.",
-                                StatusCodes.Status403Forbidden,
-                                traceId,
-                                "AUTH.FORBIDDEN",
-                                timestamp: timeProvider.GetUtcNow()),
-                            context.HttpContext.RequestAborted);
+                        await context.HttpContext.WriteApiErrorAsync(
+                            StatusCodes.Status403Forbidden,
+                            "You do not have permission to access this resource.",
+                            "AUTH.FORBIDDEN",
+                            cancellationToken: context.HttpContext.RequestAborted);
                     },
                 };
             });
@@ -225,18 +209,11 @@ public static class HostServiceCollectionExtensions
                         Math.Max(1, (int)Math.Ceiling(retryAfter.TotalSeconds)).ToString(System.Globalization.CultureInfo.InvariantCulture);
                 }
 
-                var traceId = context.HttpContext.Items[TraceContextMiddleware.TraceIdItemKey] as string
-                    ?? context.HttpContext.TraceIdentifier;
-                var timeProvider = context.HttpContext.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
-
-                await context.HttpContext.Response.WriteAsJsonAsync(
-                    ApiResult<object?>.Fail(
-                        "Too many requests. Please slow down and try again later.",
-                        StatusCodes.Status429TooManyRequests,
-                        traceId,
-                        "SYSTEM.RATE_LIMITED",
-                        timestamp: timeProvider.GetUtcNow()),
-                    cancellationToken);
+                await context.HttpContext.WriteApiErrorAsync(
+                    StatusCodes.Status429TooManyRequests,
+                    "Too many requests. Please slow down and try again later.",
+                    "SYSTEM.RATE_LIMITED",
+                    cancellationToken: cancellationToken);
             };
 
             options.AddPolicy(AuthRateLimitPolicy, httpContext =>

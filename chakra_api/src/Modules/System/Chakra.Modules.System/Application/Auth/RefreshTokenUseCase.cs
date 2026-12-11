@@ -1,3 +1,4 @@
+using Chakra.BuildingBlocks.Core.Abstractions;
 using Chakra.BuildingBlocks.Core.Application.CQRS;
 using Chakra.BuildingBlocks.Core.Application.Results;
 using Chakra.BuildingBlocks.Core.Exceptions;
@@ -5,6 +6,7 @@ using Chakra.Modules.System.Application.Abstractions;
 using Chakra.Modules.System.Contracts;
 using Chakra.Modules.System.Domain.Entities;
 using Chakra.Modules.System.Infrastructure.Persistence;
+using Chakra.Modules.System.Infrastructure.Services;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 
@@ -36,7 +38,7 @@ public sealed class RefreshTokenCommandValidator : AbstractValidator<RefreshToke
 public sealed class RefreshTokenHandler(
     SystemDbContext dbContext,
     ITokenService tokenService,
-    IIdentityCacheInvalidator cacheInvalidator,
+    ICacheService cacheService,
     TimeProvider timeProvider)
     : ICommandHandler<RefreshTokenCommand, Result<LoginResponse>>
 {
@@ -89,14 +91,7 @@ public sealed class RefreshTokenHandler(
                 "This user account has been disabled.");
         }
 
-        var roleCodes = await (
-            from ur in dbContext.UserRoles.AsNoTracking()
-            join r in dbContext.Roles.AsNoTracking() on ur.RoleId equals r.Id
-            where ur.UserId == user.Id
-            select r.Code)
-            .ToListAsync(cancellationToken);
-
-        var newPair = tokenService.GenerateTokenPair(user, roleCodes);
+        var newPair = tokenService.GenerateTokenPair(user);
         var replacement = RefreshToken.Create(
             user.Id,
             existing.FamilyId,
@@ -175,7 +170,7 @@ public sealed class RefreshTokenHandler(
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
-        await cacheInvalidator.InvalidateUserAccessAsync(userId, cancellationToken);
+        await cacheService.RemoveAsync(SystemCacheKeys.UserAccess(userId), cancellationToken);
 
         return Result<LoginResponse>.Unauthorized(
             "IDENTITY.REFRESH_TOKEN_REUSED",

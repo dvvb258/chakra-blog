@@ -1,8 +1,6 @@
 using Chakra.BuildingBlocks.Core.Application.Results;
-using Chakra.BuildingBlocks.Web.Middleware;
 using Microsoft.AspNetCore.Builder;
 using Microsoft.AspNetCore.Http;
-using Microsoft.Extensions.DependencyInjection;
 
 namespace Chakra.BuildingBlocks.Web.Extensions;
 
@@ -45,18 +43,11 @@ public static class ApplicationBuilderExtensions
                 _ => ("SYSTEM.REQUEST_FAILED", "Request failed."),
             };
 
-            var traceId = httpContext.Items[TraceContextMiddleware.TraceIdItemKey] as string
-                ?? httpContext.TraceIdentifier;
-            var timeProvider = httpContext.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
-
-            await response.WriteAsJsonAsync(
-                ApiResult<object?>.Fail(
-                    message,
-                    statusCode,
-                    traceId,
-                    errorCode,
-                    timestamp: timeProvider.GetUtcNow()),
-                httpContext.RequestAborted);
+            await httpContext.WriteApiErrorAsync(
+                statusCode,
+                message,
+                errorCode,
+                cancellationToken: httpContext.RequestAborted);
         });
     }
 }

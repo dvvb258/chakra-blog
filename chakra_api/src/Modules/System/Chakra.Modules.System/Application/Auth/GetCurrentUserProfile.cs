@@ -1,6 +1,7 @@
 using Chakra.BuildingBlocks.Core.Abstractions;
 using Chakra.BuildingBlocks.Core.Application.CQRS;
 using Chakra.BuildingBlocks.Core.Application.Results;
+using Chakra.Modules.System.Application.Abstractions;
 using Chakra.Modules.System.Contracts;
 using Chakra.Modules.System.Domain.Entities;
 using Chakra.Modules.System.Infrastructure.Persistence;
@@ -88,10 +89,7 @@ public sealed class GetCurrentUserProfileHandler(
             .ToListAsync(cancellationToken);
 
         var roles = roleRows.Select(r => r.Code).Distinct(StringComparer.Ordinal).OrderBy(x => x).ToList();
-        var activePermissionSet = permissionProviders
-            .SelectMany(p => p.GetPermissions())
-            .Select(p => p.Code)
-            .ToHashSet(StringComparer.Ordinal);
+        var activePermissionSet = IdentityAuthorityGuard.CollectPermissionCodes(permissionProviders);
         var grantedSet = await permissionChecker.GetUserPermissionsAsync(user.Id, cancellationToken);
         var isSuperAdmin = user.IsSuperAdmin;
 

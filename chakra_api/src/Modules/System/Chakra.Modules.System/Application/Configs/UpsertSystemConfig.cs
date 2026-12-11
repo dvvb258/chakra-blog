@@ -4,6 +4,7 @@ using Chakra.BuildingBlocks.Core.Application.Results;
 using Chakra.Modules.System.Contracts;
 using Chakra.Modules.System.Domain.Entities;
 using Chakra.Modules.System.Infrastructure.Persistence;
+using Chakra.Modules.System.Infrastructure.Services;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 
@@ -92,8 +93,8 @@ public sealed class UpsertSystemConfigHandler(SystemDbContext dbContext, ICacheS
 
         await dbContext.SaveChangesAsync(cancellationToken);
 
-        await cacheService.RemoveAsync($"platform:config:{normalizedKey}", cancellationToken);
-        await cacheService.RemoveAsync("platform:configs:public", cancellationToken);
+        await cacheService.RemoveAsync(SystemCacheKeys.Config(normalizedKey), cancellationToken);
+        await cacheService.RemoveAsync(SystemCacheKeys.PublicConfigs, cancellationToken);
 
         return Result.Success(new SystemConfigDto(
             entity.Id,

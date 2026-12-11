@@ -1,6 +1,6 @@
 using Chakra.BuildingBlocks.Core.Abstractions;
 using Chakra.BuildingBlocks.Core.Application.Results;
-using Chakra.BuildingBlocks.Web.Middleware;
+using Chakra.BuildingBlocks.Web.Extensions;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -90,16 +90,10 @@ public sealed class IdempotentEndpointFilter : IEndpointFilter
         var acquired = await cacheService.TrySetAsync(cacheKey, "1", ttl, httpContext.RequestAborted);
         if (!acquired)
         {
-            var traceId = httpContext.Items[TraceContextMiddleware.TraceIdItemKey] as string
-                ?? httpContext.TraceIdentifier;
-            var timeProvider = httpContext.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
-
-            var conflict = ApiResult<object?>.Fail(
-                message: "Duplicate request detected. Please do not resubmit.",
-                code: StatusCodes.Status409Conflict,
-                traceId: traceId,
-                errorCode: "SYSTEM.DUPLICATE_REQUEST",
-                timestamp: timeProvider.GetUtcNow());
+            var conflict = httpContext.CreateApiError(
+                StatusCodes.Status409Conflict,
+                "Duplicate request detected. Please do not resubmit.",
+                "SYSTEM.DUPLICATE_REQUEST");
 
             return (conflict, null);
         }

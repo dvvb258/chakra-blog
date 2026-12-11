@@ -63,15 +63,13 @@ public sealed class GetSystemConfigsHandler(SystemDbContext dbContext)
                 || (x.Description != null && x.Description.ToLower().Contains(keyword)));
         }
 
-        var safePageIndex = Math.Max(1, request.PageIndex);
-        var safePageSize = Math.Clamp(request.PageSize, 1, 100);
         var total = await query.LongCountAsync(cancellationToken);
 
         var items = await query
             .OrderBy(x => x.Group)
             .ThenBy(x => x.Key)
-            .Skip((safePageIndex - 1) * safePageSize)
-            .Take(safePageSize)
+            .Skip((request.PageIndex - 1) * request.PageSize)
+            .Take(request.PageSize)
             .Select(x => new SystemConfigDto(
                 x.Id,
                 x.Key,
@@ -87,8 +85,8 @@ public sealed class GetSystemConfigsHandler(SystemDbContext dbContext)
         {
             Items = items,
             Total = total,
-            PageIndex = safePageIndex,
-            PageSize = safePageSize,
+            PageIndex = request.PageIndex,
+            PageSize = request.PageSize,
         });
     }
 }

@@ -81,15 +81,8 @@ public sealed class LoginHandler(
             user.UpgradePasswordHash(passwordHasher.HashPassword(request.Password));
         }
 
-        var roleCodes = await (
-            from ur in dbContext.UserRoles.AsNoTracking()
-            join r in dbContext.Roles.AsNoTracking() on ur.RoleId equals r.Id
-            where ur.UserId == user.Id
-            select r.Code)
-            .ToListAsync(cancellationToken);
-
         var utcNow = timeProvider.GetUtcNow();
-        var tokenPair = tokenService.GenerateTokenPair(user, roleCodes);
+        var tokenPair = tokenService.GenerateTokenPair(user);
         var familyId = Chakra.BuildingBlocks.Core.Domain.SnowflakeIdGenerator.NextId();
 
         dbContext.RefreshTokens.Add(RefreshToken.Create(

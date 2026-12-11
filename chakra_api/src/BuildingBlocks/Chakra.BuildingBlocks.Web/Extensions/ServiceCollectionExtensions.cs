@@ -1,5 +1,4 @@
 using Chakra.BuildingBlocks.Core.Abstractions;
-using Chakra.BuildingBlocks.Core.Application.Results;
 using Chakra.BuildingBlocks.Web.Authorization;
 using Chakra.BuildingBlocks.Web.Identity;
 using Chakra.BuildingBlocks.Web.Middleware;
@@ -45,18 +44,11 @@ public static class ServiceCollectionExtensions
                             .Select(e => string.IsNullOrWhiteSpace(e.ErrorMessage) ? "Invalid input value." : e.ErrorMessage)
                             .ToArray());
 
-                var httpContext = actionContext.HttpContext;
-                var traceId = httpContext.Items[TraceContextMiddleware.TraceIdItemKey] as string
-                    ?? httpContext.TraceIdentifier;
-                var timeProvider = httpContext.RequestServices.GetService<TimeProvider>() ?? TimeProvider.System;
-
-                var payload = ApiResult<object?>.Fail(
-                    "Invalid request payload or parameters.",
+                var payload = actionContext.HttpContext.CreateApiError(
                     Microsoft.AspNetCore.Http.StatusCodes.Status400BadRequest,
-                    traceId,
+                    "Invalid request payload or parameters.",
                     "SYSTEM.INVALID_REQUEST",
-                    errors,
-                    timeProvider.GetUtcNow());
+                    errors);
 
                 return new BadRequestObjectResult(payload);
             };

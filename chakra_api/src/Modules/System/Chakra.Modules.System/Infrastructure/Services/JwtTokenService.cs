@@ -34,7 +34,7 @@ public sealed class JwtTokenService : ITokenService
     }
 
     /// <inheritdoc />
-    public GeneratedTokenPair GenerateTokenPair(User user, IEnumerable<string> roles)
+    public GeneratedTokenPair GenerateTokenPair(User user)
     {
         ArgumentNullException.ThrowIfNull(user);
 
@@ -51,11 +51,6 @@ public sealed class JwtTokenService : ITokenService
             new(JwtRegisteredClaimNames.Iat, utcNow.ToUnixTimeSeconds().ToString(), ClaimValueTypes.Integer64),
             new("iat_ms", utcNow.ToUnixTimeMilliseconds().ToString(), ClaimValueTypes.Integer64),
         };
-
-        foreach (var role in roles.Distinct(StringComparer.Ordinal))
-        {
-            claims.Add(new Claim(ClaimTypes.Role, role));
-        }
 
         var descriptor = new SecurityTokenDescriptor
         {

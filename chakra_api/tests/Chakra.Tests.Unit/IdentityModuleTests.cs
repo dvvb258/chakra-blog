@@ -85,8 +85,6 @@ public class IdentityModuleTests
         public string Username => username;
 
         public bool IsAuthenticated => userId > 0;
-
-        public bool IsInRole(string role) => false;
     }
 
     private sealed class SamplePermissionProvider : IPermissionDefinitionProvider
@@ -146,7 +144,6 @@ public class IdentityModuleTests
         services.AddScoped<OutboxSaveChangesInterceptor>();
         services.AddScoped<IUserAccessValidator, UserAccessValidator>();
         services.AddScoped<IPermissionChecker, PermissionChecker>();
-        services.AddScoped<IIdentityCacheInvalidator, IdentityCacheInvalidator>();
         services.AddScoped<IUserLookupService, UserLookupService>();
         services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(IdentityModuleTests).Assembly));
 
@@ -222,9 +219,9 @@ public class IdentityModuleTests
             {
                 var db = refreshScope.ServiceProvider.GetRequiredService<SystemDbContext>();
                 var tokenService = refreshScope.ServiceProvider.GetRequiredService<ITokenService>();
-                var invalidator = refreshScope.ServiceProvider.GetRequiredService<IIdentityCacheInvalidator>();
+                var cacheService = refreshScope.ServiceProvider.GetRequiredService<ICacheService>();
 
-                var rotated = await new RefreshTokenHandler(db, tokenService, invalidator, timeProvider)
+                var rotated = await new RefreshTokenHandler(db, tokenService, cacheService, timeProvider)
                     .Handle(new RefreshTokenCommand(firstRefreshToken), CancellationToken.None);
 
                 rotated.IsSuccess.Should().BeTrue();
@@ -237,10 +234,10 @@ public class IdentityModuleTests
             {
                 var db = reuseScope.ServiceProvider.GetRequiredService<SystemDbContext>();
                 var tokenService = reuseScope.ServiceProvider.GetRequiredService<ITokenService>();
-                var invalidator = reuseScope.ServiceProvider.GetRequiredService<IIdentityCacheInvalidator>();
+                var cacheService = reuseScope.ServiceProvider.GetRequiredService<ICacheService>();
                 var accessValidator = reuseScope.ServiceProvider.GetRequiredService<IUserAccessValidator>();
 
-                var reused = await new RefreshTokenHandler(db, tokenService, invalidator, timeProvider)
+                var reused = await new RefreshTokenHandler(db, tokenService, cacheService, timeProvider)
                     .Handle(new RefreshTokenCommand(firstRefreshToken), CancellationToken.None);
 
                 reused.IsFailure.Should().BeTrue();
@@ -254,7 +251,7 @@ public class IdentityModuleTests
             using (var updateScope = provider.CreateScope())
             {
                 var db = updateScope.ServiceProvider.GetRequiredService<SystemDbContext>();
-                var invalidator = updateScope.ServiceProvider.GetRequiredService<IIdentityCacheInvalidator>();
+                var cacheService = updateScope.ServiceProvider.GetRequiredService<ICacheService>();
                 var checker = updateScope.ServiceProvider.GetRequiredService<IPermissionChecker>();
                 var distributedLock = updateScope.ServiceProvider.GetRequiredService<IDistributedLock>();
                 var superAdmin = User.Create(
@@ -268,7 +265,7 @@ public class IdentityModuleTests
                 db.Users.Add(superAdmin);
                 await db.SaveChangesAsync();
 
-                var handler = new UpdateUserHandler(db, new StubCurrentUser(superAdmin.Id), checker, invalidator, distributedLock, timeProvider);
+                var handler = new UpdateUserHandler(db, new StubCurrentUser(superAdmin.Id), checker, cacheService, distributedLock, timeProvider);
 
                 var disabled = await handler.Handle(
                     new UpdateUserCommand(userId, "Alice", "alice@example.com", null, IsActive: false, IsSuperAdmin: false),
@@ -344,7 +341,7 @@ public class IdentityModuleTests
                 var db = setupScope.ServiceProvider.GetRequiredService<SystemDbContext>();
                 var hasher = setupScope.ServiceProvider.GetRequiredService<IPasswordHasher>();
                 var permProviders = setupScope.ServiceProvider.GetServices<IPermissionDefinitionProvider>();
-                var invalidator = setupScope.ServiceProvider.GetRequiredService<IIdentityCacheInvalidator>();
+                var cacheService = setupScope.ServiceProvider.GetRequiredService<ICacheService>();
                 var checker = setupScope.ServiceProvider.GetRequiredService<IPermissionChecker>();
                 var adminActor = new StubCurrentUser(rootAdminId, "rootadmin");
 
@@ -356,7 +353,7 @@ public class IdentityModuleTests
                     .Handle(new CreateUserCommand("bob", "Editor#1234", "Bob", null, null, IsSuperAdmin: false, [roleId]), CancellationToken.None);
                 editorUserId = userRes.Value.Id;
 
-                await new AssignRolePermissionsHandler(db, permProviders, adminActor, checker, invalidator)
+                await new AssignRolePermissionsHandler(db, permProviders, adminActor, checker, cacheService)
                     .Handle(new AssignRolePermissionsCommand(roleId, ["blog:post:view"]), CancellationToken.None);
 
                 var postsMenu = await db.Menus.SingleAsync(m => m.Code == "blog:posts");
@@ -373,7 +370,7 @@ public class IdentityModuleTests
                 profile.Value.Menus[0].Children.Should().ContainSingle(m => m.Code == "blog:posts");
 
                 // Revoke blog:post:view -> PermissionChecker cache must reflect removal immediately.
-                await new AssignRolePermissionsHandler(db, permProviders, adminActor, checker, invalidator)
+                await new AssignRolePermissionsHandler(db, permProviders, adminActor, checker, cacheService)
                     .Handle(new AssignRolePermissionsCommand(roleId, []), CancellationToken.None);
 
                 var updatedPerms = await checker.GetUserPermissionsAsync(editorUserId);
@@ -392,7 +389,7 @@ public class IdentityModuleTests
             var db = scope.ServiceProvider.GetRequiredService<SystemDbContext>();
             var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
             var checker = scope.ServiceProvider.GetRequiredService<IPermissionChecker>();
-            var invalidator = scope.ServiceProvider.GetRequiredService<IIdentityCacheInvalidator>();
+            var cacheService = scope.ServiceProvider.GetRequiredService<ICacheService>();
             var distributedLock = scope.ServiceProvider.GetRequiredService<IDistributedLock>();
             var permProviders = scope.ServiceProvider.GetServices<IPermissionDefinitionProvider>();
 
@@ -423,17 +420,17 @@ public class IdentityModuleTests
                 .ErrorCode.Should().Be("IDENTITY.PRIVILEGE_ESCALATION");
 
             // 2. Non-super-admin cannot update/disable/delete super-admin or assign unowned permissions.
-            var updateHandler = new UpdateUserHandler(db, mgrActor, checker, invalidator, distributedLock, timeProvider);
+            var updateHandler = new UpdateUserHandler(db, mgrActor, checker, cacheService, distributedLock, timeProvider);
             (await updateHandler.Handle(new UpdateUserCommand(superAdmin.Id, "Root", null, null, false, true), CancellationToken.None))
                 .ErrorCode.Should().Be("IDENTITY.FORBIDDEN_SUPER_ADMIN");
             (await updateHandler.Handle(new UpdateUserCommand(userManager.Id, "Mgr", null, null, true, true), CancellationToken.None))
                 .ErrorCode.Should().Be("IDENTITY.FORBIDDEN_SUPER_ADMIN");
 
-            var deleteHandler = new DeleteUserHandler(db, mgrActor, checker, invalidator, distributedLock, timeProvider);
+            var deleteHandler = new DeleteUserHandler(db, mgrActor, checker, cacheService, distributedLock, timeProvider);
             (await deleteHandler.Handle(new DeleteUserCommand(superAdmin.Id), CancellationToken.None))
                 .ErrorCode.Should().Be("IDENTITY.FORBIDDEN_SUPER_ADMIN");
 
-            var assignPermsHandler = new AssignRolePermissionsHandler(db, permProviders, mgrActor, checker, invalidator);
+            var assignPermsHandler = new AssignRolePermissionsHandler(db, permProviders, mgrActor, checker, cacheService);
             (await assignPermsHandler.Handle(new AssignRolePermissionsCommand(superRole.Id, [IdentityPermissions.UserView]), CancellationToken.None))
                 .ErrorCode.Should().Be("IDENTITY.SYSTEM_ROLE_LOCKED");
             (await assignPermsHandler.Handle(new AssignRolePermissionsCommand(userRoleEntity.Id, [IdentityPermissions.UserView]), CancellationToken.None))
@@ -442,7 +439,7 @@ public class IdentityModuleTests
                 .ErrorCode.Should().Be("IDENTITY.PRIVILEGE_ESCALATION");
 
             // 3. Last active super-admin cannot be demoted or deleted even by super-admin.
-            var superUpdateHandler = new UpdateUserHandler(db, superActor, checker, invalidator, distributedLock, timeProvider);
+            var superUpdateHandler = new UpdateUserHandler(db, superActor, checker, cacheService, distributedLock, timeProvider);
             (await superUpdateHandler.Handle(new UpdateUserCommand(superAdmin.Id, "Root", null, null, true, IsSuperAdmin: false), CancellationToken.None))
                 .ErrorCode.Should().Be("IDENTITY.LAST_SUPER_ADMIN");
 
@@ -452,7 +449,7 @@ public class IdentityModuleTests
                 .Select(ur => ur.Id)
                 .SingleAsync();
 
-            var setRolesHandler = new SetUserRolesHandler(db, superActor, checker, invalidator);
+            var setRolesHandler = new SetUserRolesHandler(db, superActor, checker, cacheService);
             (await setRolesHandler.Handle(new SetUserRolesCommand(userManager.Id, [mgrRole.Id, highRole.Id]), CancellationToken.None))
                 .IsSuccess.Should().BeTrue();
             var retainedUserRoleId = await db.UserRoles
@@ -473,7 +470,7 @@ public class IdentityModuleTests
             var db = scope.ServiceProvider.GetRequiredService<SystemDbContext>();
             var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
             var tokenService = scope.ServiceProvider.GetRequiredService<ITokenService>();
-            var invalidator = scope.ServiceProvider.GetRequiredService<IIdentityCacheInvalidator>();
+            var cacheService = scope.ServiceProvider.GetRequiredService<ICacheService>();
             var accessValidator = scope.ServiceProvider.GetRequiredService<IUserAccessValidator>();
             var permProviders = scope.ServiceProvider.GetServices<IPermissionDefinitionProvider>();
             var checker = scope.ServiceProvider.GetRequiredService<IPermissionChecker>();
@@ -497,7 +494,7 @@ public class IdentityModuleTests
                 RefreshToken.Create(user.Id, familyB, tokenService.HashRefreshToken(rawB), subMsTime.AddDays(7), subMsTime));
             await db.SaveChangesAsync();
 
-            var logoutHandler = new LogoutHandler(db, tokenService, invalidator, timeProvider);
+            var logoutHandler = new LogoutHandler(db, tokenService, cacheService, timeProvider);
             (await logoutHandler.Handle(new LogoutCommand(user.Id, rawA), CancellationToken.None)).IsSuccess.Should().BeTrue();
 
             var tokenA = await db.RefreshTokens.SingleAsync(rt => rt.FamilyId == familyA);
@@ -547,7 +544,7 @@ public class IdentityModuleTests
             await db.SaveChangesAsync();
 
             (await checker.GetUserPermissionsAsync(user.Id)).Should().Contain("blog:post:view");
-            (await new DeleteRoleHandler(db, invalidator).Handle(new DeleteRoleCommand(customRole.Id), CancellationToken.None)).IsSuccess.Should().BeTrue();
+            (await new DeleteRoleHandler(db, cacheService).Handle(new DeleteRoleCommand(customRole.Id), CancellationToken.None)).IsSuccess.Should().BeTrue();
             (await checker.GetUserPermissionsAsync(user.Id)).Should().BeEmpty();
         }
     }

@@ -10,7 +10,6 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.DependencyInjection.Extensions;
-using Npgsql;
 using Npgsql.EntityFrameworkCore.PostgreSQL.Infrastructure;
 
 namespace Chakra.BuildingBlocks.Data.Extensions;
@@ -120,46 +119,19 @@ public static class ServiceCollectionExtensions
             ? NpgsqlDataSourceRegistry.DefaultConnectionName
             : connectionName.Trim();
 
-        var configuredConn = configuration.GetConnectionString(effectiveConnectionName);
-        var defaultConn = configuration.GetConnectionString(NpgsqlDataSourceRegistry.DefaultConnectionName);
-        var fallbackConnectionString = !string.IsNullOrWhiteSpace(configuredConn) ? configuredConn : defaultConn;
-
-        if (string.IsNullOrWhiteSpace(fallbackConnectionString))
-        {
-            throw new InvalidOperationException(
-                $"ConnectionStrings:{effectiveConnectionName} (or fallback ConnectionStrings:{NpgsqlDataSourceRegistry.DefaultConnectionName}) must be configured.");
-        }
-
         services.AddSingleton(new ModuleDbContextRegistration(typeof(TDbContext), schema, order, effectiveConnectionName));
 
         services.AddDbContext<TDbContext>((sp, options) =>
         {
-            var registry = sp.GetService<NpgsqlDataSourceRegistry>();
-            var dataSource = registry?.GetDataSourceOrNull(effectiveConnectionName)
-                ?? (string.Equals(effectiveConnectionName, NpgsqlDataSourceRegistry.DefaultConnectionName, StringComparison.OrdinalIgnoreCase)
-                    ? sp.GetService<NpgsqlDataSource>()
-                    : null);
+            var dataSource = sp.GetRequiredService<NpgsqlDataSourceRegistry>()
+                .GetRequiredDataSource(effectiveConnectionName);
 
-            if (dataSource is not null)
-            {
-                options.UseNpgsql(dataSource, npgsql =>
+            options.UseNpgsql(dataSource, npgsql =>
                 {
                     npgsql.MigrationsHistoryTable("__ef_migrations_history", schema);
                     npgsql.MigrationsAssembly(typeof(TDbContext).Assembly.FullName);
                     npgsqlOptionsAction?.Invoke(npgsql);
-                });
-            }
-            else
-            {
-                options.UseNpgsql(fallbackConnectionString, npgsql =>
-                {
-                    npgsql.MigrationsHistoryTable("__ef_migrations_history", schema);
-                    npgsql.MigrationsAssembly(typeof(TDbContext).Assembly.FullName);
-                    npgsqlOptionsAction?.Invoke(npgsql);
-                });
-            }
-
-            options
+                })
                 .UseSnakeCaseNamingConvention()
                 .AddInterceptors(
                     sp.GetRequiredService<DomainEventInterceptor>(),

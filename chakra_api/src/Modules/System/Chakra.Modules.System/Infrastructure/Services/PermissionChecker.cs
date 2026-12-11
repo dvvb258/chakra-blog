@@ -7,7 +7,7 @@ namespace Chakra.Modules.System.Infrastructure.Services;
 
 /// <summary>
 /// Cached <see cref="IPermissionChecker"/> resolving effective permission codes (or super-admin wildcard)
-/// for authenticated users from <c>identity</c> RBAC tables.
+/// for authenticated users from <c>system</c> RBAC tables.
 /// </summary>
 public sealed class PermissionChecker(SystemDbContext dbContext, ICacheService cacheService) : IPermissionChecker
 {
@@ -24,7 +24,7 @@ public sealed class PermissionChecker(SystemDbContext dbContext, ICacheService c
         }
 
         var codes = await cacheService.GetOrSetAsync(
-            IdentityCacheKeys.UserPermissions(userId),
+            SystemCacheKeys.UserPermissions(userId),
             async ct =>
             {
                 var user = await dbContext.Users

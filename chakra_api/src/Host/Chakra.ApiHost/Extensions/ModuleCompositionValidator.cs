@@ -40,6 +40,9 @@ internal static class ModuleCompositionValidator
 
         var registrations = rootServices.GetServices<ModuleDbContextRegistration>().ToList();
         using var scope = rootServices.CreateScope();
+        _ = scope.ServiceProvider.GetRequiredService<IUserAccessValidator>();
+        _ = scope.ServiceProvider.GetRequiredService<IPermissionChecker>();
+
         var contexts = registrations
             .Select(r => (Registration: r, Context: (DbContext)scope.ServiceProvider.GetRequiredService(r.DbContextType)))
             .ToList();

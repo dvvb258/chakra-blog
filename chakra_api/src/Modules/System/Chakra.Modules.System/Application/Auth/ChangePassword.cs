@@ -1,7 +1,9 @@
+using Chakra.BuildingBlocks.Core.Abstractions;
 using Chakra.BuildingBlocks.Core.Application.CQRS;
 using Chakra.BuildingBlocks.Core.Application.Results;
 using Chakra.Modules.System.Application.Abstractions;
 using Chakra.Modules.System.Infrastructure.Persistence;
+using Chakra.Modules.System.Infrastructure.Services;
 using FluentValidation;
 using Microsoft.EntityFrameworkCore;
 
@@ -38,7 +40,7 @@ public sealed class ChangePasswordCommandValidator : AbstractValidator<ChangePas
 public sealed class ChangePasswordHandler(
     SystemDbContext dbContext,
     IPasswordHasher passwordHasher,
-    IIdentityCacheInvalidator cacheInvalidator,
+    ICacheService cacheService,
     TimeProvider timeProvider)
     : ICommandHandler<ChangePasswordCommand, Result>
 {
@@ -73,7 +75,7 @@ public sealed class ChangePasswordHandler(
         }
 
         await dbContext.SaveChangesAsync(cancellationToken);
-        await cacheInvalidator.InvalidateUserAccessAsync(user.Id, cancellationToken);
+        await cacheService.RemoveAsync(SystemCacheKeys.UserAccess(user.Id), cancellationToken);
 
         return Result.Success();
     }

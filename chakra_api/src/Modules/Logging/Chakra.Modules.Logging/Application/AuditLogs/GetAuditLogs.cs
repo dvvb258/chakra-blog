@@ -101,9 +101,7 @@ public sealed class GetAuditLogsHandler(IDbConnectionFactory connectionFactory)
         GetAuditLogsQuery request,
         CancellationToken cancellationToken)
     {
-        var safePageIndex = Math.Max(1, request.PageIndex);
-        var safePageSize = Math.Clamp(request.PageSize, 1, 100);
-        var offset = PaginationHelper.CalculateOffset(safePageIndex, safePageSize);
+        var offset = (long)(request.PageIndex - 1) * request.PageSize;
 
         var parameters = new DynamicParameters();
         var conditions = new List<string>();
@@ -144,7 +142,7 @@ public sealed class GetAuditLogsHandler(IDbConnectionFactory connectionFactory)
             parameters.Add("toUtc", request.ToUtc.Value);
         }
 
-        parameters.Add("limit", safePageSize);
+        parameters.Add("limit", request.PageSize);
         parameters.Add("offset", offset);
 
         var whereClause = conditions.Count > 0
@@ -177,8 +175,8 @@ public sealed class GetAuditLogsHandler(IDbConnectionFactory connectionFactory)
         {
             Items = items,
             Total = total,
-            PageIndex = safePageIndex,
-            PageSize = safePageSize,
+            PageIndex = request.PageIndex,
+            PageSize = request.PageSize,
         });
     }
 }
