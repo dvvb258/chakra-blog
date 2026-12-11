@@ -8,6 +8,8 @@
     <UserSecretsId>749817ca-bc1c-47b1-89f2-8c164935f539</UserSecretsId>
     <DockerDefaultTargetOS>Linux</DockerDefaultTargetOS>
     <DockerfileContext>..\..\..</DockerfileContext>
+    <!-- Compile-time module trimming hook for customer-specific builds: dotnet publish -p:EnabledModules=Order;Crm -->
+    <EnabledModules Condition="'$(EnabledModules)' == ''">All</EnabledModules>
   </PropertyGroup>
 
   <ItemGroup>
@@ -30,11 +32,9 @@
     <ProjectReference Include="..\..\BuildingBlocks\Chakra.BuildingBlocks.Data\Chakra.BuildingBlocks.Data.csproj" />
     <ProjectReference Include="..\..\BuildingBlocks\Chakra.BuildingBlocks.Infrastructure\Chakra.BuildingBlocks.Infrastructure.csproj" />
     <ProjectReference Include="..\..\BuildingBlocks\Chakra.BuildingBlocks.Web\Chakra.BuildingBlocks.Web.csproj" />
-    <ProjectReference Include="..\..\Modules\Platform\Chakra.Modules.Platform.Contracts\Chakra.Modules.Platform.Contracts.csproj" />
-    <ProjectReference Include="..\..\Modules\Platform\Chakra.Modules.Platform\Chakra.Modules.Platform.csproj" />
+    <ProjectReference Include="..\..\Modules\System\Chakra.Modules.System.Contracts\Chakra.Modules.System.Contracts.csproj" />
+    <ProjectReference Include="..\..\Modules\System\Chakra.Modules.System\Chakra.Modules.System.csproj" />
     <ProjectReference Include="..\..\Modules\Logging\Chakra.Modules.Logging\Chakra.Modules.Logging.csproj" />
-    <ProjectReference Include="..\..\Modules\Identity\Chakra.Modules.Identity.Contracts\Chakra.Modules.Identity.Contracts.csproj" />
-    <ProjectReference Include="..\..\Modules\Identity\Chakra.Modules.Identity\Chakra.Modules.Identity.csproj" />
   </ItemGroup>
 
 </Project>

@@ -147,7 +147,7 @@ public sealed class EndToEndPostgresTests(PostgresApiWebApplicationFactory facto
         do
         {
             pendingCount = await conn.ExecuteScalarAsync<int>(
-                "SELECT COUNT(1) FROM platform.outbox_messages WHERE status IN ('Pending', 'Processing');");
+                "SELECT COUNT(1) FROM system.outbox_messages WHERE status IN ('Pending', 'Processing');");
             if (pendingCount == 0)
             {
                 break;
@@ -159,7 +159,7 @@ public sealed class EndToEndPostgresTests(PostgresApiWebApplicationFactory facto
 
         pendingCount.Should().Be(0);
         var processedCount = await conn.ExecuteScalarAsync<int>(
-            "SELECT COUNT(1) FROM platform.outbox_messages WHERE status = 'Processed';");
+            "SELECT COUNT(1) FROM system.outbox_messages WHERE status = 'Processed';");
         processedCount.Should().BeGreaterThanOrEqualTo(2);
 
         // 8. Verify AuditLogWriterHostedService persisted command audit logs in logging.audit_logs.

@@ -10,9 +10,8 @@ using Chakra.BuildingBlocks.Web.Extensions;
 using Chakra.BuildingBlocks.Web.Middleware;
 using Chakra.BuildingBlocks.Web.Modularity;
 using Chakra.BuildingBlocks.Web.OpenApi;
-using Chakra.Modules.Identity;
 using Chakra.Modules.Logging;
-using Chakra.Modules.Platform;
+using Chakra.Modules.System;
 using FluentValidation;
 using MediatR;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -71,15 +70,14 @@ public class Program
             });
 
             // =========================================================================
-            // 2. Module Registry (Modular Monolith Composition)
+            // 2. Module Registry (Discover Compiled Modules + Runtime Filter)
             // =========================================================================
-            IChakraModule[] modules =
-            [
-                new PlatformModule(),
-                new LoggingModule(),
-                new IdentityModule(),
-            ];
-            var orderedModules = modules.OrderBy(m => m.Order).ToArray();
+            var candidateModules = ModuleCatalog.DiscoverCandidateModules(
+                new SystemModule(),
+                new LoggingModule());
+            var orderedModules = ModuleCatalog.SelectActiveModules(candidateModules, builder.Configuration);
+            var moduleCatalog = new ModuleCatalog(orderedModules);
+            builder.Services.AddSingleton<IModuleCatalog>(moduleCatalog);
 
             // =========================================================================
             // 3. Foundation Services & Fail-Fast Options Validation
@@ -175,6 +173,10 @@ public class Program
             eventRegistry.RegisterFromAssemblies(eventAssemblies);
 
             ModuleCompositionValidator.Validate(orderedModules, app.Services, app.Configuration);
+            Log.Information(
+                "Active ChakraCore modules ({Count}): {Modules}",
+                orderedModules.Length,
+                string.Join(", ", orderedModules.Select(m => m.Name)));
 
             if (migrateOnly || app.Configuration.GetValue<bool>("Database:AutoMigrate"))
             {

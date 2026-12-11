@@ -97,7 +97,8 @@ public sealed class AuditLogCleanupHostedService : BackgroundService
             sql,
             new { cutoffUtc, batchSize = deleteBatchSize },
             deleteBatchSize,
-            cancellationToken);
+            cancellationToken,
+            LoggingModule.ConnectionName);
 
         if (totalDeleted > 0)
         {

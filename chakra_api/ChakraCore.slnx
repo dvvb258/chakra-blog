@@ -7,16 +7,12 @@
     <Project Path="src/BuildingBlocks/Chakra.BuildingBlocks.Web/Chakra.BuildingBlocks.Web.csproj" />
   </Folder>
   <Folder Name="/src/Modules/" />
-  <Folder Name="/src/Modules/Platform/">
-    <Project Path="src/Modules/Platform/Chakra.Modules.Platform.Contracts/Chakra.Modules.Platform.Contracts.csproj" />
-    <Project Path="src/Modules/Platform/Chakra.Modules.Platform/Chakra.Modules.Platform.csproj" />
+  <Folder Name="/src/Modules/System/">
+    <Project Path="src/Modules/System/Chakra.Modules.System.Contracts/Chakra.Modules.System.Contracts.csproj" />
+    <Project Path="src/Modules/System/Chakra.Modules.System/Chakra.Modules.System.csproj" />
   </Folder>
   <Folder Name="/src/Modules/Logging/">
     <Project Path="src/Modules/Logging/Chakra.Modules.Logging/Chakra.Modules.Logging.csproj" />
-  </Folder>
-  <Folder Name="/src/Modules/Identity/">
-    <Project Path="src/Modules/Identity/Chakra.Modules.Identity.Contracts/Chakra.Modules.Identity.Contracts.csproj" />
-    <Project Path="src/Modules/Identity/Chakra.Modules.Identity/Chakra.Modules.Identity.csproj" />
   </Folder>
   <Folder Name="/src/Host/">
     <Project Path="src/Host/Chakra.ApiHost/Chakra.ApiHost.csproj" />

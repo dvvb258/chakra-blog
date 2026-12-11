@@ -3,16 +3,18 @@ using Chakra.BuildingBlocks.Core.Exceptions;
 using Chakra.BuildingBlocks.Data.Dapper;
 using Chakra.BuildingBlocks.Data.Interceptors;
 using Chakra.BuildingBlocks.Data.Outbox;
+using Chakra.BuildingBlocks.Data.Providers.PostgreSql;
 using Chakra.BuildingBlocks.Infrastructure.Caching;
 using Chakra.Modules.Logging.Infrastructure.BackgroundJobs;
 using Chakra.Modules.Logging.Infrastructure.Persistence;
 using Chakra.Modules.Logging.Infrastructure.Services;
-using Chakra.Modules.Platform.Application.Configs;
-using Chakra.Modules.Platform.Contracts;
-using Chakra.Modules.Platform.Infrastructure.Persistence;
+using Chakra.Modules.System.Application.Configs;
+using Chakra.Modules.System.Contracts;
+using Chakra.Modules.System.Infrastructure.Persistence;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
 using Microsoft.Extensions.Options;
@@ -62,7 +64,7 @@ public class PlatformAndLoggingTests
         services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(PlatformAndLoggingTests).Assembly));
 
         var dbName = $"platform-test-{Guid.NewGuid()}";
-        services.AddDbContext<PlatformDbContext>((sp, options) =>
+        services.AddDbContext<SystemDbContext>((sp, options) =>
         {
             options.UseInMemoryDatabase(dbName)
                 .AddInterceptors(
@@ -73,7 +75,7 @@ public class PlatformAndLoggingTests
 
         await using var provider = services.BuildServiceProvider();
         using var scope = provider.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+        var db = scope.ServiceProvider.GetRequiredService<SystemDbContext>();
 
         await cacheService.SetAsync("platform:config:site.title", "stale");
         await cacheService.SetAsync("platform:configs:public", new Dictionary<string, string> { ["site.title"] = "stale" });
@@ -90,12 +92,12 @@ public class PlatformAndLoggingTests
 
         var outboxRows = await db.OutboxMessages.ToListAsync();
         outboxRows.Should().ContainSingle();
-        outboxRows[0].EventName.Should().Be("platform.system_config_updated.v1");
+        outboxRows[0].EventName.Should().Be("system.config_updated.v1");
 
         // Full-replacement PUT update updates Group and IsPublic explicitly and increments Version.
         using (var updateScope = provider.CreateScope())
         {
-            var updateDb = updateScope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var updateDb = updateScope.ServiceProvider.GetRequiredService<SystemDbContext>();
             var updateHandler = new UpsertSystemConfigHandler(updateDb, cacheService);
             var updated = await updateHandler.Handle(
                 new UpsertSystemConfigCommand("site.title", "Chakra v2", "branding", "Updated desc", false),
@@ -110,7 +112,7 @@ public class PlatformAndLoggingTests
         // Stale expected version should trigger ConcurrencyException (isolated scope as in a real HTTP request)
         using (var staleScope = provider.CreateScope())
         {
-            var staleDb = staleScope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+            var staleDb = staleScope.ServiceProvider.GetRequiredService<SystemDbContext>();
             var staleHandler = new UpsertSystemConfigHandler(staleDb, cacheService);
             var staleUpdate = async () => await staleHandler.Handle(
                 new UpsertSystemConfigCommand("site.title", "Updated", "general", null, true, ExpectedVersion: 99),
@@ -119,7 +121,7 @@ public class PlatformAndLoggingTests
         }
 
         using var deleteScope = provider.CreateScope();
-        var deleteDb = deleteScope.ServiceProvider.GetRequiredService<PlatformDbContext>();
+        var deleteDb = deleteScope.ServiceProvider.GetRequiredService<SystemDbContext>();
         var deleteHandler = new DeleteSystemConfigHandler(deleteDb, cacheService);
         var deleteResult = await deleteHandler.Handle(new DeleteSystemConfigCommand("site.title"), CancellationToken.None);
         deleteResult.IsSuccess.Should().BeTrue();
@@ -182,5 +184,65 @@ public class PlatformAndLoggingTests
     public void SqlLikeHelper_ShouldEscapeWildcards()
     {
         SqlLikeHelper.WrapContainsPattern(@" 100%_test\a ").Should().Be(@"%100\%\_test\\a%");
+    }
+
+    [Fact]
+    public async Task NpgsqlDataSourceRegistry_ShouldReuseDefaultPool_WhenOptionalConnectionOmittedOrIdentical()
+    {
+        const string defaultConn = "Host=localhost;Port=5432;Database=chakracore;Username=postgres;Password=postgres;";
+
+        var omittedConfig = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:DefaultConnection"] = defaultConn,
+            })
+            .Build();
+
+        await using var omittedRegistry = new NpgsqlDataSourceRegistry(omittedConfig);
+        omittedRegistry.GetRequiredDataSource("LoggingConnection")
+            .Should().BeSameAs(omittedRegistry.DefaultDataSource);
+        omittedRegistry.GetDistinctNamedDataSources().Should().BeEmpty();
+
+        var identicalConfig = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:DefaultConnection"] = defaultConn,
+                ["ConnectionStrings:LoggingConnection"] = $"  {defaultConn}  ",
+            })
+            .Build();
+
+        await using var identicalRegistry = new NpgsqlDataSourceRegistry(identicalConfig);
+        identicalRegistry.GetRequiredDataSource("LoggingConnection")
+            .Should().BeSameAs(identicalRegistry.DefaultDataSource);
+        identicalRegistry.GetDistinctNamedDataSources().Should().BeEmpty();
+    }
+
+    [Fact]
+    public async Task NpgsqlDataSourceRegistry_ShouldCreateSeparatePool_WhenDistinctConnectionConfigured()
+    {
+        const string defaultConn = "Host=localhost;Port=5432;Database=chakracore;Username=postgres;Password=postgres;";
+        const string logConn = "Host=localhost;Port=5432;Database=chakracore_logs;Username=postgres;Password=postgres;";
+
+        var config = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["ConnectionStrings:DefaultConnection"] = defaultConn,
+                ["ConnectionStrings:LoggingConnection"] = logConn,
+            })
+            .Build();
+
+        await using var registry = new NpgsqlDataSourceRegistry(config);
+        var defaultDs = registry.GetRequiredDataSource();
+        var logDs = registry.GetRequiredDataSource("LoggingConnection");
+
+        logDs.Should().NotBeSameAs(defaultDs);
+        registry.GetDistinctNamedDataSources().Should().ContainSingle(x => x.ConnectionName == "LoggingConnection");
+
+        var factory = new NpgsqlConnectionFactory(registry);
+        await using var defaultConnObj = (System.Data.Common.DbConnection)factory.CreateConnection();
+        await using var logConnObj = (System.Data.Common.DbConnection)factory.CreateConnection("LoggingConnection");
+
+        defaultConnObj.ConnectionString.Should().Contain("chakracore");
+        logConnObj.ConnectionString.Should().Contain("chakracore_logs");
     }
 }

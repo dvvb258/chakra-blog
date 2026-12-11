@@ -7,6 +7,8 @@ using Chakra.BuildingBlocks.Core.Application.Results;
 using Chakra.BuildingBlocks.Core.Common;
 using Chakra.BuildingBlocks.Core.Domain;
 using Chakra.BuildingBlocks.Core.Options;
+using Chakra.BuildingBlocks.Data.Migrations;
+using Chakra.BuildingBlocks.Data.Providers.PostgreSql;
 using Chakra.BuildingBlocks.Web.Middleware;
 using Microsoft.AspNetCore.Authentication.JwtBearer;
 using Microsoft.AspNetCore.Authorization;
@@ -298,18 +300,43 @@ public static class HostServiceCollectionExtensions
             HealthCheckContext context,
             CancellationToken cancellationToken = default)
         {
-            var dataSource = _serviceProvider.GetService<NpgsqlDataSource>();
-            if (dataSource is null)
+            var registry = _serviceProvider.GetService<NpgsqlDataSourceRegistry>();
+            var defaultDataSource = registry?.DefaultDataSource ?? _serviceProvider.GetService<NpgsqlDataSource>();
+            if (defaultDataSource is null)
             {
                 return HealthCheckResult.Unhealthy("PostgreSQL connection string is not configured.");
             }
 
             try
             {
-                await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
-                await using var command = connection.CreateCommand();
-                command.CommandText = "SELECT 1;";
-                await command.ExecuteScalarAsync(cancellationToken);
+                var dataSources = new List<(string Name, NpgsqlDataSource DataSource)>
+                {
+                    (NpgsqlDataSourceRegistry.DefaultConnectionName, defaultDataSource),
+                };
+
+                if (registry is not null)
+                {
+                    var registrations = _serviceProvider.GetServices<ModuleDbContextRegistration>();
+                    foreach (var connectionName in registrations
+                        .Select(r => r.ConnectionName)
+                        .Distinct(StringComparer.OrdinalIgnoreCase))
+                    {
+                        var candidate = registry.GetDataSourceOrNull(connectionName);
+                        if (candidate is not null && dataSources.All(x => !ReferenceEquals(x.DataSource, candidate)))
+                        {
+                            dataSources.Add((connectionName, candidate));
+                        }
+                    }
+                }
+
+                foreach (var (_, dataSource) in dataSources)
+                {
+                    await using var connection = await dataSource.OpenConnectionAsync(cancellationToken);
+                    await using var command = connection.CreateCommand();
+                    command.CommandText = "SELECT 1;";
+                    await command.ExecuteScalarAsync(cancellationToken);
+                }
+
                 return HealthCheckResult.Healthy();
             }
             catch (Exception ex)

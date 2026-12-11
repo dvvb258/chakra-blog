@@ -17,7 +17,7 @@ Follow the authoritative blueprint in `docs/chakracore.md`:
   - `BuildingBlocks.Core`: Pure C# (`MediatR 12.5.0`, `FluentValidation`, `Yitter.IdGenerator`). **Zero** references to `Microsoft.AspNetCore.*`, `Microsoft.EntityFrameworkCore.*`, or `Modules.*`.
   - `BuildingBlocks.Data`: EF Core + Npgsql + Dapper abstractions, `ModuleDbContext`, `AddModuleDbContext`, interceptors, `PgDistributedLock`, and `ModuleMigrator`.
   - `BuildingBlocks.Web`: `IWebChakraModule`, `BaseApiController`, `CurrentUser`, middlewares, `GlobalExceptionHandler` (`IExceptionHandler`), permission policy handlers, JSON converters, and OpenAPI schema transformers.
-  - `Modules/*`: Independent modules isolated by PostgreSQL schema (`platform`, `identity`, `logging`, etc.). Direct cross-module implementation references are forbidden; communicate only via `*.Contracts` (read-only interfaces/DTOs) or `IIntegrationEvent` over Outbox.
+  - `Modules/*`: Independent modules isolated by PostgreSQL schema (`system`, `logging`, `<biz>`, etc.). Direct cross-module implementation references are forbidden; communicate via `*.Contracts` (interfaces/DTOs) or `IIntegrationEvent` over Outbox (and see `docs/pragmatic-design.md` for pragmatic read-only query rules in single-DB deployments).
   - `Chakra.ApiHost`: The sole composition root.
 - **License Purity**:
   - Pin **`MediatR 12.5.0`** (Apache-2.0). Never upgrade to `MediatR >= 13.0`.
@@ -36,7 +36,7 @@ Follow the authoritative blueprint in `docs/chakracore.md`:
   - Expected business failures (not found, conflict, invalid state, business forbidden) return `Result` / `Result<T>` from MediatR handlers and are converted via `BaseApiController.FromResult(...)`.
   - `IExceptionHandler` handles cross-cutting/hard errors (`ValidationException` → 422, `ConcurrencyException` → 409, `DomainException` → 400, unhandled → 500).
 - **PostgreSQL Rules**:
-  - All Dapper queries must include explicit schema prefixes (e.g., `FROM identity.users`) and `WHERE is_del = false`.
+  - All Dapper queries must include explicit schema prefixes (e.g., `FROM system.users`) and `WHERE is_del = false`.
   - All unique indexes on soft-deleted tables must be partial unique indexes (`WHERE is_del = false`).
   - All `IIntegrationEvent` types persisted to Outbox must carry `[EventName("...")]` (never store CLR `AssemblyQualifiedName`).
 

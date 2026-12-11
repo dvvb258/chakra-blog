@@ -16,13 +16,18 @@ namespace Chakra.BuildingBlocks.Data.Persistence;
 public abstract class ModuleDbContext : DbContext
 {
     /// <summary>
-    /// Dedicated PostgreSQL schema owned by this module (e.g., <c>platform</c>, <c>identity</c>).
+    /// PostgreSQL schema hosting the shared <c>outbox_messages</c> table.
+    /// </summary>
+    public const string OutboxSchema = "system";
+
+    /// <summary>
+    /// Dedicated PostgreSQL schema owned by this module (e.g., <c>system</c>, <c>logging</c>).
     /// </summary>
     public abstract string Schema { get; }
 
     /// <summary>
-    /// Indicates whether this context owns the <c>platform.outbox_messages</c> table migration.
-    /// Only <c>PlatformDbContext</c> should return <c>true</c>; all other modules exclude it from migrations.
+    /// Indicates whether this context owns the <c>system.outbox_messages</c> table migration.
+    /// Only <c>SystemDbContext</c> should return <c>true</c>; all other modules exclude it from migrations.
     /// </summary>
     protected virtual bool OwnsOutboxTable => false;
 
@@ -54,11 +59,11 @@ public abstract class ModuleDbContext : DbContext
         {
             if (OwnsOutboxTable)
             {
-                builder.ToTable("outbox_messages", "platform");
+                builder.ToTable("outbox_messages", OutboxSchema);
             }
             else
             {
-                builder.ToTable("outbox_messages", "platform", t => t.ExcludeFromMigrations());
+                builder.ToTable("outbox_messages", OutboxSchema, t => t.ExcludeFromMigrations());
             }
 
             builder.HasKey(x => x.Id);

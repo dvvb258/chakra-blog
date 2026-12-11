@@ -12,7 +12,7 @@
 - **定位**：**PostgreSQL-First** 的 `.NET 10` 模块化单体（Modular Monolith）开源管理后台底座，兼具平滑演进为微服务的边界能力。
 - **核心策略**：
   - `BuildingBlocks`：纯技术底座，零业务语义，严禁引用任何 `Modules.*`。
-  - `Core Modules`：`Platform`（不可移除基础设施模块）+ `Logging` + `Identity` 组成开箱即用的极简管理内核，不夹杂任何行业业务字段。
+  - `Core Modules`：`System`（不可移除系统内核，整合用户/RBAC/菜单/系统配置/Outbox）+ `Logging`（不可移除审计日志模块，支持可选独立 `LoggingConnection`）组成开箱即用的极简管理内核，不夹杂任何行业业务字段。
   - `Business Modules`：业务模块按统一契约插拔扩展，通过 `IPermissionDefinitionProvider`、`IMenuSeedProvider`、`IDataSeeder` 自动向内核注册，无需修改内核（`BuildingBlocks` 及核心三模块）源码。
 
 ### 七大工程铁律
@@ -22,9 +22,9 @@
    - **CQRS 中介者**：严格锁定 **`MediatR 12.5.0`**（Apache-2.0），规避 v13+ 商业许可风险。
    - **测试断言库**：锁定 **`FluentAssertions 7.x`**（Apache-2.0）或使用 **`Shouldly`**（MIT）。
    - **依赖防护**：建议在 `.github/dependabot.yml` 中配置 `ignore` 规则，屏蔽 `MediatR >= 13.0` 等商业主版本自动升级 PR。
-3. **多 Schema 逻辑隔离**：每个模块独占一个 PostgreSQL Schema（`platform`、`logging`、`identity`、`<biz>`），严禁跨 Schema 随意 Join 或跨 Schema 外键关联；同 Schema 内部使用 `DeleteBehavior.Restrict` 外键保证引用完整性。
+3. **多 Schema 逻辑隔离**：每个模块独占一个 PostgreSQL Schema（`system`、`logging`、`<biz>`），严禁跨 Schema 建外键关联；同 Schema 内部使用 `DeleteBehavior.Restrict` 外键保证引用完整性（单物理库下的务实裁剪与只读联表规范另见 [pragmatic-design.md](file:///e:/code/DvvbCode/DvvbCode/chakra-blog/docs/pragmatic-design.md)）。
 4. **单一事实来源（Code First）**：采用 **EF Core Code First Migrations** 管理表结构，每个模块维护独立的迁移历史表（`<schema>.__ef_migrations_history`），杜绝 C# 实体与手写 SQL 不同步。
-5. **可靠异步事件（自研轻量 Outbox）**：区分进程内领域事件（`IDomainEvent`）与跨模块集成事件（`IIntegrationEvent`）；集成事件在 `SaveChangesAsync` 同事务内写入 `platform.outbox_messages`，提交后通过 `Channel<bool>` 唤醒后台线程，采用**短事务租约抢占（`FOR UPDATE SKIP LOCKED`）**异步可靠投递。
+5. **可靠异步事件（自研轻量 Outbox）**：区分进程内领域事件（`IDomainEvent`）与跨模块集成事件（`IIntegrationEvent`）；集成事件在 `SaveChangesAsync` 同事务内写入 `system.outbox_messages`，提交后通过 `Channel<bool>` 唤醒后台线程，采用**短事务租约抢占（`FOR UPDATE SKIP LOCKED`）**异步可靠投递。
 6. **全链路 UTC + `TimeProvider`**：后端统一注入 .NET 原生 `TimeProvider` 获取 UTC 时间（禁止直接调用 `DateTime.Now` / `DateTime.UtcNow`），API 统一输出 ISO-8601 UTC 字符串，前端负责本地时区转换。
 7. **错误码国际化契约**：所有响应与错误（目标覆盖 400/401/403/404/409/422/429/500）全链路统一返回 `ApiResult<T>`（携带机器可读 `ErrorCode` 如 `IDENTITY.USER_DISABLED` + 英文 `Message` + `TraceId`），前端按 `ErrorCode` 做多语言映射。
 
@@ -74,16 +74,12 @@ chakra-blog/
     │   │                                          #   OpenAPI: BearerSecurityDocumentTransformer（53位短雪花原生数字无需 LongToString 转换）
     │   │
     │   ├── Modules/                               # 【核心与业务模块】单模块 1 实现项目 + 按需 1 .Contracts 项目
-    │   │   ├── Platform/                          # [Order = 10, Schema = platform] 不可移除的基础底座模块
-    │   │   │   ├── Chakra.Modules.Platform.Contracts/ # IConfigReader, SystemConfigDto, SystemConfigUpdatedIntegrationEvent
-    │   │   │   └── Chakra.Modules.Platform/           # OwnsOutboxTable=true, OutboxProcessorHostedService, system_configs CRUD
-    │   │   ├── Logging/                           # [Order = 20, Schema = logging] 纯消费型模块（无 .Contracts）
+    │   │   ├── System/                            # [Order = 10, Schema = system, IsCore = true] 不可移除系统内核
+    │   │   │   ├── Chakra.Modules.System.Contracts/ # IConfigReader, IUserLookupService, SystemConfigDto, UserSummaryDto, IntegrationEvents
+    │   │   │   └── Chakra.Modules.System/           # OwnsOutboxTable=true, OutboxProcessor, system_configs, JWT/RefreshToken, RBAC 用户/角色/菜单/权限
+    │   │   ├── Logging/                           # [Order = 20, Schema = logging, IsCore = true] 审计日志模块（无 .Contracts，可选独立 LoggingConnection）
     │   │   │   └── Chakra.Modules.Logging/            # ChannelAuditLogQueue, AuditLogWriter/Cleanup HostedService, 审计查询
-    │   │   ├── Identity/                          # [Order = 30, Schema = identity] 【已落地】
-    │   │   │   ├── Chakra.Modules.Identity.Contracts/ # UserCreated/Deleted/Disabled 事件, IUserLookupService
-    │   │   │   └── Chakra.Modules.Identity/           # JWT/RefreshToken 原子轮转, RBAC 用户/角色/菜单/权限, IPermissionChecker, IUserAccessValidator
-    │   │   └── <Business>/                        # [Order >= 100, Schema = <business>] 可插拔业务模块
-    │   │       ├── Chakra.Modules.<Business>.Contracts/
+    │   │   └── <Business>/                        # [Order >= 100, Schema = <business>] 可插拔业务模块（默认单实现项目）
     │   │       └── Chakra.Modules.<Business>/
     │   │
     │   └── Host/
@@ -104,16 +100,16 @@ chakra-blog/
                         │    Chakra.ApiHost    │  (唯一允许引用所有 Module 实现的项目)
                         └──────────┬───────────┘
                                    │
-          ┌────────────────────────┼────────────────────────┐
-          ▼                        ▼                        ▼
-┌───────────────────┐    ┌───────────────────┐    ┌───────────────────┐
-│ Modules.Platform  │    │  Modules.Logging  │    │ Modules.Identity  │
-└─────────┬─────────┘    └─────────┬─────────┘    └─────────┬─────────┘
-          │                        │                        │
-          │  【严禁模块实现层直接互引】跨模块协作仅允许两种合法通道：
+          ┌────────────────────────┴────────────────────────┐
+          ▼                                                 ▼
+┌───────────────────┐                             ┌───────────────────┐
+│  Modules.System   │                             │  Modules.Logging  │
+└─────────┬─────────┘                             └─────────┬─────────┘
+          │                                                 │
+          │  【严禁模块实现层直接互引】跨模块协作通道：        │
           │  1. 异步联动：通过 Outbox 发布/订阅 *.Contracts 集成事件 (IIntegrationEvent)
-          │  2. 同步只读：引用对方极薄的 *.Contracts（仅接口/DTO/事件/枚举）
-          ▼                        ▼                        ▼
+          │  2. 同步调用：引用对方薄契约 *.Contracts（接口/DTO/事件/枚举）
+          ▼                                                 ▼
 ┌───────────────────────────────────────────────────────────────────────────┐
 │                           Chakra.BuildingBlocks                           │
 │   Web ──► Core ◄── Data   |   Infrastructure ──► Core（彼此零横向互引）    │
@@ -150,7 +146,8 @@ public interface IChakraModule
 {
     string Name { get; }
     string Schema { get; }
-    int Order => 100;                                                  // Platform=10, Logging=20, Identity=30, Business>=100
+    int Order => 100;                                                  // System=10, Logging=20, Business>=100
+    bool IsCore => false;                                              // Core modules (System, Logging) cannot be disabled at runtime
     IEnumerable<Assembly> ApplicationAssemblies => [GetType().Assembly]; // MediatR / FluentValidation 扫描
     IEnumerable<Assembly> ContractAssemblies => [];                    // *.Contracts 集成事件契约扫描
 
@@ -228,30 +225,29 @@ Chakra.Modules.<Name>/
 
 ---
 
-## 6. 核心三模块设计与边界
+## 6. 核心两模块设计与边界
 
-### 6.1 `Modules.Platform`（`Order = 10`, Schema: `platform`，不可移除底座模块）
-- `platform.outbox_messages`：`PlatformDbContext` 重写 `OwnsOutboxTable => true`，唯一负责建表迁移。字段：`id`, `event_name`, `payload` (`jsonb`), `occurred_at`, `status`, `locked_until`, `lease_token`, `processed_at`, `retry_count`, `next_retry_at`, `last_error`；包含 `Pending/Processing` 与 `Processed` 两组局部过滤索引。
-- `platform.system_configs`：轻量 KV 系统参数表（`key`, `value`, `group`, `description`, `is_public` + 审计/软删/并发字段），对外提供只读契约 `IConfigReader`。
-- 后台任务：`OutboxProcessorHostedService`（监听 `OutboxWakeupChannel` + `OutboxOptions` 兜底轮询，逐条短事务抢占租约、携带 `lease_token` 防脑裂、停机主动释放未完成租约）与 `OutboxCleanupHostedService`（定期分批清理过期 `Processed` 与 `DeadLetter` 消息）。
-
-### 6.2 `Modules.Logging`（`Order = 20`, Schema: `logging`）
-- `logging.audit_logs`：统一承载 `AuditLogBehavior` 记录的操作审计与 `GlobalExceptionHandler` 上报的未处理异常详情（**不再单拆 `exception_logs` 表**），字段包括 `trace_id`, `user_id`, `username`, `action`, `resource`, `request_payload`, `is_success`, `error_code`, `error_message`, `details`, `duration_ms`, `ip_address`, `occurred_at`。
-- 实现 `IAuditLogQueue`（`ChannelAuditLogQueue`，有界队列非阻塞入队，队满丢弃并限频记录 Warning）+ `AuditLogWriterHostedService`（每秒批量写库，优雅停机时排空队列）+ `AuditLogCleanupHostedService`（基于 `IDistributedLock` 互斥清理过期日志）。
-
-### 6.3 `Modules.Identity`（`Order = 30`, Schema: `identity`，【已落地】）
-- **最小用户模型（严禁塞入行业业务字段）**：
-  - `identity.users`：`id`, `username`, `password_hash`, `nickname`, `email`, `avatar`, `is_active`, `is_super_admin`, `token_valid_after` + 审计/软删/乐观锁字段。
-  - `identity.refresh_tokens`：支持基于 `(family_id) WHERE revoked_at IS NULL` 部分唯一索引与原子更新的 Token 轮转与 per-session 复用检测（`token_hash`, `user_id`, `family_id`, `expires_at`, `revoked_at`, `replaced_by_token_hash`, `version`），搭配 `RefreshTokenCleanupHostedService` 定期清理。
-  - `identity.roles`、`identity.user_roles`：RBAC 角色与绑定（同 Schema 内均配置 `DeleteBehavior.Restrict` 外键，内置 `super_admin` 与系统角色受锁保护，仅 `User.IsSuperAdmin` 为唯一超管事实源，并基于分布式锁保护最后一名活跃超管）。
-  - `identity.menus`、`identity.role_menus`：目录/页面/按钮三级菜单树，包含 `code`（幂等种子唯一键）、`parent_id`、`path`、`component`、`icon`、`permission_code`、`sort_order`；更新时做祖先环检测、树构建做 `visited`/深度保护并校验 `permission_code`。
-  - `identity.role_permissions`：角色绑定的权限码集合。
+### 6.1 `Modules.System`（`Order = 10`, Schema: `system`, `IsCore = true`, `DefaultConnection`）
+- `system.outbox_messages`：`SystemDbContext` 重写 `OwnsOutboxTable => true`，唯一负责建表迁移。字段：`id`, `event_name`, `payload` (`jsonb`), `occurred_at`, `status`, `locked_until`, `lease_token`, `processed_at`, `retry_count`, `next_retry_at`, `last_error`；包含 `Pending/Processing` 与 `Processed` 两组局部过滤索引。
+- `system.system_configs`：轻量 KV 系统参数表（`key`, `value`, `group`, `description`, `is_public` + 审计/软删/并发字段），对外提供只读契约 `IConfigReader`。
+- 后台任务：`OutboxProcessorHostedService`（监听 `OutboxWakeupChannel` + `OutboxOptions` 兜底轮询，逐条短事务抢占租约、携带 `lease_token` 防脑裂、停机主动释放未完成租约）、`OutboxCleanupHostedService` 与 `RefreshTokenCleanupHostedService`。
+- **最小用户与权限模型（严禁塞入行业业务字段）**：
+  - `system.users`：`id`, `username`, `password_hash`, `nickname`, `email`, `avatar`, `is_active`, `is_super_admin`, `token_valid_after` + 审计/软删/乐观锁字段。
+  - `system.refresh_tokens`：支持基于 `(family_id) WHERE revoked_at IS NULL` 部分唯一索引与原子更新的 Token 轮转与 per-session 复用检测（`token_hash`, `user_id`, `family_id`, `expires_at`, `revoked_at`, `replaced_by_token_hash`, `version`）。
+  - `system.roles`、`system.user_roles`：RBAC 角色与绑定（同 Schema 内均配置 `DeleteBehavior.Restrict` 外键，内置 `super_admin` 与系统角色受锁保护，仅 `User.IsSuperAdmin` 为唯一超管事实源，并基于分布式锁保护最后一名活跃超管）。
+  - `system.menus`、`system.role_menus`：目录/页面/按钮三级菜单树，包含 `code`（幂等种子唯一键）、`parent_id`、`path`、`component`、`icon`、`permission_code`、`sort_order`；更新时做祖先环检测、树构建做 `visited`/深度保护并校验 `permission_code`，且 `/api/auth/me` 自动过滤未挂载业务模块的菜单。
+  - `system.role_permissions`：角色绑定的权限码集合。
 - **底座核心服务实现（缓存 + 主动失效）**：
   - `IPermissionChecker`：按 `userId` 缓存有效权限码集合及 `User.IsSuperAdmin` 通配符标记（单一超管事实来源），角色或授权变更时在 `SaveChangesAsync` 提交后主动失效相关用户缓存。
   - `IUserAccessValidator`：按 `userId` 缓存 `{ isActive, tokenValidAfter }`；启用 `Redis:Enabled=true` 时绕过进程本地 L1 直读 Redis L2（`Deployment:MultiReplica=true` 启动期强制要求启用 Redis），禁用用户/改密/全端登出时推进 `token_valid_after`（毫秒对齐）并立即删缓存。
 - **用户信息扩展策略**：
-  - 非侵入扩展：业务模块自建 `<biz>.user_profiles`，通过 `user_id` 关联并订阅 `Identity.Contracts` 中的 `UserCreatedIntegrationEvent` / `UserDeletedIntegrationEvent`。
+  - 非侵入扩展：业务模块自建 `<biz>.user_profiles`，通过 `user_id` 关联并订阅 `System.Contracts` 中的 `UserCreatedIntegrationEvent` / `UserDeletedIntegrationEvent`。
   - 模板二开：直接扩展 `User` 实体并重新生成一次 Migration。
+
+### 6.2 `Modules.Logging`（`Order = 20`, Schema: `logging`, `IsCore = true`, `LoggingConnection` → 回退 `DefaultConnection`）
+- `logging.audit_logs`：统一承载 `AuditLogBehavior` 记录的操作审计与 `GlobalExceptionHandler` 上报的未处理异常详情（**不再单拆 `exception_logs` 表**），字段包括 `trace_id`, `user_id`, `username`, `action`, `resource`, `request_payload`, `is_success`, `error_code`, `error_message`, `details`, `duration_ms`, `ip_address`, `occurred_at`。
+- 支持独立 `ConnectionStrings:LoggingConnection`：留空或与 `DefaultConnection` 相同时自动复用主连接池（物理单库）；配置不同连接串时自动走独立日志库连接池、迁移与就绪健康检查。
+- 实现 `IAuditLogQueue`（`ChannelAuditLogQueue`，有界队列非阻塞入队，队满丢弃并限频记录 Warning）+ `AuditLogWriterHostedService`（每秒批量写库，优雅停机时排空队列）+ `AuditLogCleanupHostedService`（基于 `IDistributedLock` 互斥清理过期日志）。
 
 ---
 
@@ -272,7 +268,7 @@ dotnet ef migrations add Init<Module> \
 ### 7.2 `ModuleDbContext` 全局约定与拦截器顺序
 
 1. `ModelBuilderExtensions.ApplyEntityConventions(schema)`：设置 `HasDefaultSchema(schema)`、`Entity.Id` 为 `ValueGeneratedNever()`、忽略内存事件集合、`AuditableEntity.IsDeleted` 映射 `is_del` + 全局查询过滤 `HasQueryFilter(e => !e.IsDeleted)`、`Version` 标为 `.IsConcurrencyToken()`。
-2. Outbox 表归属：仅 `PlatformDbContext` 设置 `OwnsOutboxTable => true`；其余 `ModuleDbContext` 通过 `ToTable("outbox_messages", "platform", t => t.ExcludeFromMigrations())` 共享表映射但不生成重复迁移。
+2. Outbox 表归属：仅 `SystemDbContext` 设置 `OwnsOutboxTable => true`；其余 `ModuleDbContext` 通过 `ToTable("outbox_messages", OutboxSchema, t => t.ExcludeFromMigrations())` 共享表映射但不生成重复迁移。
 3. **`SaveChangesAsync` 拦截器严序协同**：
 
 ```text

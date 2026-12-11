@@ -3,7 +3,7 @@ using Chakra.BuildingBlocks.Core.Domain;
 namespace Chakra.BuildingBlocks.Data.Outbox;
 
 /// <summary>
-/// Persisted transactional outbox message stored in <c>platform.outbox_messages</c>.
+/// Persisted transactional outbox message stored in <c>system.outbox_messages</c>.
 /// </summary>
 public sealed class OutboxMessage : Entity
 {

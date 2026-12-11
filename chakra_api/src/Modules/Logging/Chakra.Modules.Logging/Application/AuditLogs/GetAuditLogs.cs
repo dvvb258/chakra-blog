@@ -164,7 +164,7 @@ public sealed class GetAuditLogsHandler(IDbConnectionFactory connectionFactory)
             LIMIT @limit OFFSET @offset;
             """;
 
-        await using var connection = (DbConnection)connectionFactory.CreateConnection();
+        await using var connection = (DbConnection)connectionFactory.CreateConnection(LoggingModule.ConnectionName);
         await connection.OpenAsync(cancellationToken);
 
         await using var multi = await connection.QueryMultipleAsync(

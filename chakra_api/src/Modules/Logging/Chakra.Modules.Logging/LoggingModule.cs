@@ -17,6 +17,11 @@ namespace Chakra.Modules.Logging;
 /// </summary>
 public sealed class LoggingModule : IWebChakraModule
 {
+    /// <summary>
+    /// Optional connection string name for audit log persistence (falls back to <c>DefaultConnection</c> when omitted or identical).
+    /// </summary>
+    public const string ConnectionName = "LoggingConnection";
+
     /// <inheritdoc />
     public string Name => "Logging";
 
@@ -27,12 +32,15 @@ public sealed class LoggingModule : IWebChakraModule
     public int Order => 20;
 
     /// <inheritdoc />
+    public bool IsCore => true;
+
+    /// <inheritdoc />
     public IEnumerable<Assembly> ApplicationAssemblies => [typeof(LoggingModule).Assembly];
 
     /// <inheritdoc />
     public void ConfigureServices(IServiceCollection services, IConfiguration configuration)
     {
-        services.AddModuleDbContext<LoggingDbContext>(configuration, Schema, Order);
+        services.AddModuleDbContext<LoggingDbContext>(configuration, Schema, Order, connectionName: ConnectionName);
 
         services.AddSingleton<ChannelAuditLogQueue>();
         services.AddSingleton<IAuditLogQueue>(sp => sp.GetRequiredService<ChannelAuditLogQueue>());

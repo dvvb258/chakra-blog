@@ -76,7 +76,7 @@ public sealed class ModuleMigrator
             if (!ReferenceEquals(resolvedContexts[0].Context, outboxOwners[0].Context))
             {
                 throw new InvalidOperationException(
-                    $"Outbox-owning context '{outboxOwners[0].Registration.DbContextType.Name}' must have the lowest migration order so platform.outbox_messages exists before other modules migrate.");
+                    $"Outbox-owning context '{outboxOwners[0].Registration.DbContextType.Name}' must have the lowest migration order so system.outbox_messages exists before other modules migrate.");
             }
         }
 

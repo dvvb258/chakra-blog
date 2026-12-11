@@ -4,17 +4,17 @@ using Chakra.BuildingBlocks.Core.Options;
 using Chakra.BuildingBlocks.Data.Interceptors;
 using Chakra.BuildingBlocks.Data.Outbox;
 using Chakra.BuildingBlocks.Infrastructure.Caching;
-using Chakra.Modules.Identity.Application.Abstractions;
-using Chakra.Modules.Identity.Application.Auth;
-using Chakra.Modules.Identity.Application.Menus;
-using Chakra.Modules.Identity.Application.Roles;
-using Chakra.Modules.Identity.Application.Users;
-using Chakra.Modules.Identity.Contracts;
-using Chakra.Modules.Identity.Domain.Constants;
-using Chakra.Modules.Identity.Domain.Entities;
-using Chakra.Modules.Identity.Infrastructure.Persistence;
-using Chakra.Modules.Identity.Infrastructure.Seeding;
-using Chakra.Modules.Identity.Infrastructure.Services;
+using Chakra.Modules.System.Application.Abstractions;
+using Chakra.Modules.System.Application.Auth;
+using Chakra.Modules.System.Application.Menus;
+using Chakra.Modules.System.Application.Roles;
+using Chakra.Modules.System.Application.Users;
+using Chakra.Modules.System.Contracts;
+using Chakra.Modules.System.Domain.Constants;
+using Chakra.Modules.System.Domain.Entities;
+using Chakra.Modules.System.Infrastructure.Persistence;
+using Chakra.Modules.System.Infrastructure.Seeding;
+using Chakra.Modules.System.Infrastructure.Services;
 using FluentAssertions;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -136,9 +136,9 @@ public class IdentityModuleTests
         services.AddSingleton<IPasswordHasher, PasswordHasher>();
         services.AddSingleton<ITokenService, JwtTokenService>();
         services.AddSingleton<IDistributedLock, StubDistributedLock>();
-        services.AddSingleton<IPermissionDefinitionProvider, IdentityPermissionProvider>();
+        services.AddSingleton<IPermissionDefinitionProvider, SystemPermissionProvider>();
         services.AddSingleton<IPermissionDefinitionProvider, SamplePermissionProvider>();
-        services.AddSingleton<IMenuSeedProvider, IdentityMenuSeedProvider>();
+        services.AddSingleton<IMenuSeedProvider, SystemMenuSeedProvider>();
         services.AddSingleton<IMenuSeedProvider, SampleMenuProvider>();
 
         services.AddScoped<DomainEventInterceptor>();
@@ -150,7 +150,7 @@ public class IdentityModuleTests
         services.AddScoped<IUserLookupService, UserLookupService>();
         services.AddMediatR(cfg => cfg.RegisterServicesFromAssembly(typeof(IdentityModuleTests).Assembly));
 
-        services.AddDbContext<IdentityDbContext>((sp, options) =>
+        services.AddDbContext<SystemDbContext>((sp, options) =>
         {
             options.UseInMemoryDatabase(dbName)
                 .AddInterceptors(
@@ -182,7 +182,7 @@ public class IdentityModuleTests
             long userId;
             using (var seedScope = provider.CreateScope())
             {
-                var db = seedScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+                var db = seedScope.ServiceProvider.GetRequiredService<SystemDbContext>();
                 var hasher = seedScope.ServiceProvider.GetRequiredService<IPasswordHasher>();
                 var user = User.Create(
                     "alice",
@@ -202,7 +202,7 @@ public class IdentityModuleTests
             DateTimeOffset firstTokenIssuedAt;
             using (var loginScope = provider.CreateScope())
             {
-                var db = loginScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+                var db = loginScope.ServiceProvider.GetRequiredService<SystemDbContext>();
                 var hasher = loginScope.ServiceProvider.GetRequiredService<IPasswordHasher>();
                 var tokenService = loginScope.ServiceProvider.GetRequiredService<ITokenService>();
                 var accessValidator = loginScope.ServiceProvider.GetRequiredService<IUserAccessValidator>();
@@ -220,7 +220,7 @@ public class IdentityModuleTests
             timeProvider.AdvanceBy(TimeSpan.FromSeconds(5));
             using (var refreshScope = provider.CreateScope())
             {
-                var db = refreshScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+                var db = refreshScope.ServiceProvider.GetRequiredService<SystemDbContext>();
                 var tokenService = refreshScope.ServiceProvider.GetRequiredService<ITokenService>();
                 var invalidator = refreshScope.ServiceProvider.GetRequiredService<IIdentityCacheInvalidator>();
 
@@ -235,7 +235,7 @@ public class IdentityModuleTests
             timeProvider.AdvanceBy(TimeSpan.FromSeconds(5));
             using (var reuseScope = provider.CreateScope())
             {
-                var db = reuseScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+                var db = reuseScope.ServiceProvider.GetRequiredService<SystemDbContext>();
                 var tokenService = reuseScope.ServiceProvider.GetRequiredService<ITokenService>();
                 var invalidator = reuseScope.ServiceProvider.GetRequiredService<IIdentityCacheInvalidator>();
                 var accessValidator = reuseScope.ServiceProvider.GetRequiredService<IUserAccessValidator>();
@@ -253,7 +253,7 @@ public class IdentityModuleTests
             timeProvider.AdvanceBy(TimeSpan.FromSeconds(5));
             using (var updateScope = provider.CreateScope())
             {
-                var db = updateScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+                var db = updateScope.ServiceProvider.GetRequiredService<SystemDbContext>();
                 var invalidator = updateScope.ServiceProvider.GetRequiredService<IIdentityCacheInvalidator>();
                 var checker = updateScope.ServiceProvider.GetRequiredService<IPermissionChecker>();
                 var distributedLock = updateScope.ServiceProvider.GetRequiredService<IDistributedLock>();
@@ -277,7 +277,7 @@ public class IdentityModuleTests
                 disabled.IsSuccess.Should().BeTrue();
 
                 var outboxEvents = await db.OutboxMessages.Select(m => m.EventName).ToListAsync();
-                outboxEvents.Should().Contain("identity.user_disabled.v1");
+                outboxEvents.Should().Contain("system.user_disabled.v1");
 
                 var blockedLogin = await new LoginHandler(
                     db,
@@ -305,12 +305,12 @@ public class IdentityModuleTests
                 })
                 .Build();
 
-            // 1. Run IdentityDataSeeder twice to verify idempotency and preservation of admin-edited menu Title/SortOrder.
+            // 1. Run SystemDataSeeder twice to verify idempotency and preservation of admin-edited menu Title/SortOrder.
             long rootAdminId;
             using (var seedScope = provider.CreateScope())
             {
-                var db = seedScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
-                var seeder = new IdentityDataSeeder(
+                var db = seedScope.ServiceProvider.GetRequiredService<SystemDbContext>();
+                var seeder = new SystemDataSeeder(
                     db,
                     seedScope.ServiceProvider.GetRequiredService<IPasswordHasher>(),
                     seedScope.ServiceProvider.GetServices<IMenuSeedProvider>(),
@@ -318,7 +318,7 @@ public class IdentityModuleTests
                     config,
                     new StubHostEnvironment(Environments.Development),
                     timeProvider,
-                    NullLogger<IdentityDataSeeder>.Instance);
+                    NullLogger<SystemDataSeeder>.Instance);
 
                 await seeder.SeedAsync();
 
@@ -341,7 +341,7 @@ public class IdentityModuleTests
             long editorUserId;
             using (var setupScope = provider.CreateScope())
             {
-                var db = setupScope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+                var db = setupScope.ServiceProvider.GetRequiredService<SystemDbContext>();
                 var hasher = setupScope.ServiceProvider.GetRequiredService<IPasswordHasher>();
                 var permProviders = setupScope.ServiceProvider.GetServices<IPermissionDefinitionProvider>();
                 var invalidator = setupScope.ServiceProvider.GetRequiredService<IIdentityCacheInvalidator>();
@@ -389,7 +389,7 @@ public class IdentityModuleTests
         await using (provider)
         {
             using var scope = provider.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<SystemDbContext>();
             var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
             var checker = scope.ServiceProvider.GetRequiredService<IPermissionChecker>();
             var invalidator = scope.ServiceProvider.GetRequiredService<IIdentityCacheInvalidator>();
@@ -470,7 +470,7 @@ public class IdentityModuleTests
         await using (provider)
         {
             using var scope = provider.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<SystemDbContext>();
             var hasher = scope.ServiceProvider.GetRequiredService<IPasswordHasher>();
             var tokenService = scope.ServiceProvider.GetRequiredService<ITokenService>();
             var invalidator = scope.ServiceProvider.GetRequiredService<IIdentityCacheInvalidator>();
@@ -553,16 +553,16 @@ public class IdentityModuleTests
     }
 
     [Fact]
-    public async Task IdentityDataSeeder_InProductionWithoutExplicitPassword_ShouldThrowFailFast()
+    public async Task SystemDataSeeder_InProductionWithoutExplicitPassword_ShouldThrowFailFast()
     {
         var (provider, timeProvider) = BuildIdentityServices($"seed-prod-{Guid.NewGuid()}");
         await using (provider)
         {
             using var scope = provider.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<SystemDbContext>();
             var emptyConfig = new ConfigurationBuilder().AddInMemoryCollection().Build();
 
-            var prodSeeder = new IdentityDataSeeder(
+            var prodSeeder = new SystemDataSeeder(
                 db,
                 scope.ServiceProvider.GetRequiredService<IPasswordHasher>(),
                 scope.ServiceProvider.GetServices<IMenuSeedProvider>(),
@@ -570,7 +570,7 @@ public class IdentityModuleTests
                 emptyConfig,
                 new StubHostEnvironment(Environments.Production),
                 timeProvider,
-                NullLogger<IdentityDataSeeder>.Instance);
+                NullLogger<SystemDataSeeder>.Instance);
 
             var act = async () => await prodSeeder.SeedAsync();
             await act.Should().ThrowAsync<InvalidOperationException>();
@@ -578,13 +578,13 @@ public class IdentityModuleTests
     }
 
     [Fact]
-    public async Task IdentityDataSeeder_ShouldRespectDisabledFlagInDev_PreserveSoftDeletedMenus_AndPruneStaleRolePerms()
+    public async Task SystemDataSeeder_ShouldRespectDisabledFlagInDev_PreserveSoftDeletedMenus_AndPruneStaleRolePerms()
     {
         var (provider, timeProvider) = BuildIdentityServices($"seed-lifecycle-{Guid.NewGuid()}");
         await using (provider)
         {
             using var scope = provider.CreateScope();
-            var db = scope.ServiceProvider.GetRequiredService<IdentityDbContext>();
+            var db = scope.ServiceProvider.GetRequiredService<SystemDbContext>();
             var disabledConfig = new ConfigurationBuilder()
                 .AddInMemoryCollection(new Dictionary<string, string?>
                 {
@@ -597,7 +597,7 @@ public class IdentityModuleTests
             db.RolePermissions.Add(RolePermission.Create(customRole.Id, "obsolete:permission:code"));
             await db.SaveChangesAsync();
 
-            var seeder = new IdentityDataSeeder(
+            var seeder = new SystemDataSeeder(
                 db,
                 scope.ServiceProvider.GetRequiredService<IPasswordHasher>(),
                 scope.ServiceProvider.GetServices<IMenuSeedProvider>(),
@@ -605,7 +605,7 @@ public class IdentityModuleTests
                 disabledConfig,
                 new StubHostEnvironment(Environments.Development),
                 timeProvider,
-                NullLogger<IdentityDataSeeder>.Instance);
+                NullLogger<SystemDataSeeder>.Instance);
 
             await seeder.SeedAsync();
 

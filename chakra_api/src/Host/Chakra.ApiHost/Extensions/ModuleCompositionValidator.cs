@@ -27,10 +27,15 @@ internal static class ModuleCompositionValidator
         EnsureDistinct(orderedModules.Select(m => m.Schema), "Schema");
         EnsureDistinct(orderedModules.Select(m => m.Order), "Order");
 
-        if (!string.Equals(orderedModules[0].Name, "Platform", StringComparison.Ordinal))
+        if (!string.Equals(orderedModules[0].Name, "System", StringComparison.Ordinal))
         {
             throw new InvalidOperationException(
-                $"Platform module must be registered with the lowest Order so outbox_messages is migrated first (found '{orderedModules[0].Name}').");
+                $"System module must be registered with the lowest Order so system.outbox_messages is migrated first (found '{orderedModules[0].Name}').");
+        }
+
+        if (!orderedModules.Any(m => string.Equals(m.Name, "Logging", StringComparison.Ordinal)))
+        {
+            throw new InvalidOperationException("Core Logging module must be registered in module composition.");
         }
 
         var registrations = rootServices.GetServices<ModuleDbContextRegistration>().ToList();

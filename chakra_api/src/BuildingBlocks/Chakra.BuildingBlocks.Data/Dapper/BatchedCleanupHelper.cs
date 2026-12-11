@@ -16,18 +16,20 @@ public static class BatchedCleanupHelper
     /// <param name="parameters">SQL parameters (including <c>batchSize</c>).</param>
     /// <param name="batchSize">Batch size threshold.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
+    /// <param name="connectionName">Configured connection string name (defaults to <c>DefaultConnection</c>).</param>
     /// <returns>Total deleted row count.</returns>
     public static async Task<int> DeleteInBatchesAsync(
         IDbConnectionFactory connectionFactory,
         string deleteBatchSql,
         object parameters,
         int batchSize,
-        CancellationToken cancellationToken)
+        CancellationToken cancellationToken,
+        string connectionName = "DefaultConnection")
     {
         ArgumentNullException.ThrowIfNull(connectionFactory);
         ArgumentException.ThrowIfNullOrWhiteSpace(deleteBatchSql);
 
-        await using var connection = (DbConnection)connectionFactory.CreateConnection();
+        await using var connection = (DbConnection)connectionFactory.CreateConnection(connectionName);
         await connection.OpenAsync(cancellationToken);
 
         var totalDeleted = 0;

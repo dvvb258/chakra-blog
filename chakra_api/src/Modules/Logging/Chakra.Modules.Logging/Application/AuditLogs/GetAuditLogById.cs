@@ -79,7 +79,7 @@ public sealed class GetAuditLogByIdHandler(IDbConnectionFactory connectionFactor
             LIMIT 1;
             """;
 
-        await using var connection = (DbConnection)connectionFactory.CreateConnection();
+        await using var connection = (DbConnection)connectionFactory.CreateConnection(LoggingModule.ConnectionName);
         await connection.OpenAsync(cancellationToken);
 
         var detail = await connection.QuerySingleOrDefaultAsync<AuditLogDetailDto>(

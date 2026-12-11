@@ -25,11 +25,9 @@
     <ProjectReference Include="..\..\src\BuildingBlocks\Chakra.BuildingBlocks.Data\Chakra.BuildingBlocks.Data.csproj" />
     <ProjectReference Include="..\..\src\BuildingBlocks\Chakra.BuildingBlocks.Infrastructure\Chakra.BuildingBlocks.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\BuildingBlocks\Chakra.BuildingBlocks.Web\Chakra.BuildingBlocks.Web.csproj" />
-    <ProjectReference Include="..\..\src\Modules\Platform\Chakra.Modules.Platform.Contracts\Chakra.Modules.Platform.Contracts.csproj" />
-    <ProjectReference Include="..\..\src\Modules\Platform\Chakra.Modules.Platform\Chakra.Modules.Platform.csproj" />
+    <ProjectReference Include="..\..\src\Modules\System\Chakra.Modules.System.Contracts\Chakra.Modules.System.Contracts.csproj" />
+    <ProjectReference Include="..\..\src\Modules\System\Chakra.Modules.System\Chakra.Modules.System.csproj" />
     <ProjectReference Include="..\..\src\Modules\Logging\Chakra.Modules.Logging\Chakra.Modules.Logging.csproj" />
-    <ProjectReference Include="..\..\src\Modules\Identity\Chakra.Modules.Identity.Contracts\Chakra.Modules.Identity.Contracts.csproj" />
-    <ProjectReference Include="..\..\src\Modules\Identity\Chakra.Modules.Identity\Chakra.Modules.Identity.csproj" />
     <ProjectReference Include="..\..\src\Host\Chakra.ApiHost\Chakra.ApiHost.csproj" />
   </ItemGroup>
 

@@ -21,7 +21,7 @@ namespace Chakra.BuildingBlocks.Data.Extensions;
 public static class ServiceCollectionExtensions
 {
     /// <summary>
-    /// Registers shared PostgreSQL data source, Dapper snake_case mapping, distributed lock,
+    /// Registers shared PostgreSQL data source registry, Dapper snake_case mapping, distributed lock,
     /// outbox infrastructure, and scoped persistence interceptors.
     /// </summary>
     /// <param name="services">Service collection.</param>
@@ -36,11 +36,13 @@ public static class ServiceCollectionExtensions
 
         DefaultTypeMap.MatchNamesWithUnderscores = true;
 
-        var connectionString = configuration.GetConnectionString("DefaultConnection");
-        if (!string.IsNullOrWhiteSpace(connectionString))
+        services.TryAddSingleton(sp => new NpgsqlDataSourceRegistry(sp.GetRequiredService<IConfiguration>()));
+        services.TryAddSingleton(sp =>
         {
-            services.TryAddSingleton(_ => new NpgsqlDataSourceBuilder(connectionString).Build());
-        }
+            var registry = sp.GetRequiredService<NpgsqlDataSourceRegistry>();
+            return registry.DefaultDataSource
+                ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection must be configured.");
+        });
 
         services.TryAddSingleton<IDbConnectionFactory, NpgsqlConnectionFactory>();
         services.TryAddSingleton<OutboxWakeupChannel>();
@@ -71,19 +73,22 @@ public static class ServiceCollectionExtensions
     /// <param name="configuration">Application configuration.</param>
     /// <param name="schema">Owned PostgreSQL schema.</param>
     /// <param name="order">Startup migration order (lower runs first).</param>
+    /// <param name="connectionName">Optional connection string name (falls back to <c>DefaultConnection</c>).</param>
     /// <returns>The updated service collection.</returns>
     public static IServiceCollection AddModuleDbContext<TDbContext>(
         this IServiceCollection services,
         IConfiguration configuration,
         string schema,
-        int order = 100)
+        int order = 100,
+        string connectionName = NpgsqlDataSourceRegistry.DefaultConnectionName)
         where TDbContext : ModuleDbContext
     {
         return services.AddPostgresModuleDbContext<TDbContext>(
             configuration,
             schema,
             order,
-            npgsqlOptionsAction: null);
+            npgsqlOptionsAction: null,
+            connectionName: connectionName);
     }
 
     /// <summary>
@@ -96,27 +101,45 @@ public static class ServiceCollectionExtensions
     /// <param name="schema">Owned PostgreSQL schema.</param>
     /// <param name="order">Startup migration order (lower runs first).</param>
     /// <param name="npgsqlOptionsAction">Optional Npgsql builder customization.</param>
+    /// <param name="connectionName">Optional connection string name (falls back to <c>DefaultConnection</c>).</param>
     /// <returns>The updated service collection.</returns>
     public static IServiceCollection AddPostgresModuleDbContext<TDbContext>(
         this IServiceCollection services,
         IConfiguration configuration,
         string schema,
         int order = 100,
-        Action<NpgsqlDbContextOptionsBuilder>? npgsqlOptionsAction = null)
+        Action<NpgsqlDbContextOptionsBuilder>? npgsqlOptionsAction = null,
+        string connectionName = NpgsqlDataSourceRegistry.DefaultConnectionName)
         where TDbContext : ModuleDbContext
     {
         ArgumentNullException.ThrowIfNull(services);
         ArgumentNullException.ThrowIfNull(configuration);
         ArgumentException.ThrowIfNullOrWhiteSpace(schema);
 
-        var connectionString = configuration.GetConnectionString("DefaultConnection")
-            ?? throw new InvalidOperationException("ConnectionStrings:DefaultConnection must be configured.");
+        var effectiveConnectionName = string.IsNullOrWhiteSpace(connectionName)
+            ? NpgsqlDataSourceRegistry.DefaultConnectionName
+            : connectionName.Trim();
 
-        services.AddSingleton(new ModuleDbContextRegistration(typeof(TDbContext), schema, order));
+        var configuredConn = configuration.GetConnectionString(effectiveConnectionName);
+        var defaultConn = configuration.GetConnectionString(NpgsqlDataSourceRegistry.DefaultConnectionName);
+        var fallbackConnectionString = !string.IsNullOrWhiteSpace(configuredConn) ? configuredConn : defaultConn;
+
+        if (string.IsNullOrWhiteSpace(fallbackConnectionString))
+        {
+            throw new InvalidOperationException(
+                $"ConnectionStrings:{effectiveConnectionName} (or fallback ConnectionStrings:{NpgsqlDataSourceRegistry.DefaultConnectionName}) must be configured.");
+        }
+
+        services.AddSingleton(new ModuleDbContextRegistration(typeof(TDbContext), schema, order, effectiveConnectionName));
 
         services.AddDbContext<TDbContext>((sp, options) =>
         {
-            var dataSource = sp.GetService<NpgsqlDataSource>();
+            var registry = sp.GetService<NpgsqlDataSourceRegistry>();
+            var dataSource = registry?.GetDataSourceOrNull(effectiveConnectionName)
+                ?? (string.Equals(effectiveConnectionName, NpgsqlDataSourceRegistry.DefaultConnectionName, StringComparison.OrdinalIgnoreCase)
+                    ? sp.GetService<NpgsqlDataSource>()
+                    : null);
+
             if (dataSource is not null)
             {
                 options.UseNpgsql(dataSource, npgsql =>
@@ -128,7 +151,7 @@ public static class ServiceCollectionExtensions
             }
             else
             {
-                options.UseNpgsql(connectionString, npgsql =>
+                options.UseNpgsql(fallbackConnectionString, npgsql =>
                 {
                     npgsql.MigrationsHistoryTable("__ef_migrations_history", schema);
                     npgsql.MigrationsAssembly(typeof(TDbContext).Assembly.FullName);

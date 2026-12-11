@@ -26,6 +26,12 @@ public interface IChakraModule
     int Order => 100;
 
     /// <summary>
+    /// Indicates whether this module is part of the mandatory system kernel
+    /// (<c>Platform</c>, <c>Logging</c>, <c>Identity</c>) that cannot be disabled at runtime.
+    /// </summary>
+    bool IsCore => false;
+
+    /// <summary>
     /// Assemblies scanned for MediatR handlers and FluentValidation validators.
     /// </summary>
     IEnumerable<Assembly> ApplicationAssemblies => [GetType().Assembly];
