@@ -17,7 +17,9 @@ Follow the authoritative blueprint in `docs/chakracore.md`:
   - `BuildingBlocks.Core`: Pure C# (`MediatR 12.5.0`, `FluentValidation`, `Yitter.IdGenerator`). **Zero** references to `Microsoft.AspNetCore.*`, `Microsoft.EntityFrameworkCore.*`, or `Modules.*`.
   - `BuildingBlocks.Data`: EF Core + Npgsql + Dapper abstractions, `ModuleDbContext`, `AddModuleDbContext`, interceptors, `PgDistributedLock`, and `ModuleMigrator`.
   - `BuildingBlocks.Web`: `IWebChakraModule`, `BaseApiController`, `CurrentUser`, middlewares, `GlobalExceptionHandler` (`IExceptionHandler`), permission policy handlers, JSON converters, and OpenAPI schema transformers.
-  - `Modules/*`: Independent modules isolated by PostgreSQL schema (`system`, `logging`, `<biz>`, etc.). Direct cross-module implementation references are forbidden; communicate via `*.Contracts` (interfaces/DTOs) or `IIntegrationEvent` over Outbox (and see `docs/pragmatic-design.md` for pragmatic read-only query rules in single-DB deployments).
+  - `Modules/*`: Independent modules isolated by PostgreSQL schema (`system`, `logging`, `<biz>`, etc.). Direct cross-module implementation references are forbidden. Business modules default to 1 implementation project (`Chakra.Modules.<Biz>`) with vertical feature slices; `*.Contracts` and Outbox are opt-in (use synchronous contracts for in-process collaboration, reserve Outbox for async/external side effects).
+  - **Single-DB Pragmatism & Future-Split Guardrails**: Cross-schema physical foreign keys and cross-module direct writes (`INSERT`/`UPDATE`/`DELETE`) are forbidden; cross-schema Dapper `JOIN`s are permitted in read-only query paths only.
+  - **Stateless & Pluggable Discipline**: Inside modules, never read `IConfiguration.GetConnectionString` or instantiate `NpgsqlConnection` directly (always use `ModuleDbContext` or `IDbConnectionFactory`); never bypass `ICacheService` / `IStorageService`; never store business state in static in-memory caches.
   - `Chakra.ApiHost`: The sole composition root.
 - **License Purity**:
   - Pin **`MediatR 12.5.0`** (Apache-2.0). Never upgrade to `MediatR >= 13.0`.

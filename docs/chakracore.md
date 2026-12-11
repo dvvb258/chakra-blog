@@ -22,7 +22,7 @@
    - **CQRS 中介者**：严格锁定 **`MediatR 12.5.0`**（Apache-2.0），规避 v13+ 商业许可风险。
    - **测试断言库**：锁定 **`FluentAssertions 7.x`**（Apache-2.0）或使用 **`Shouldly`**（MIT）。
    - **依赖防护**：建议在 `.github/dependabot.yml` 中配置 `ignore` 规则，屏蔽 `MediatR >= 13.0` 等商业主版本自动升级 PR。
-3. **多 Schema 逻辑隔离**：每个模块独占一个 PostgreSQL Schema（`system`、`logging`、`<biz>`），严禁跨 Schema 建外键关联；同 Schema 内部使用 `DeleteBehavior.Restrict` 外键保证引用完整性（单物理库下的务实裁剪与只读联表规范另见 [pragmatic-design.md](file:///e:/code/DvvbCode/DvvbCode/chakra-blog/docs/pragmatic-design.md)）。
+3. **多 Schema 逻辑隔离与单库务实边界**：每个模块独占一个 PostgreSQL Schema（`system`、`logging`、`<biz>`），严禁跨 Schema 建数据库物理外键（FK）或跨模块直接写表（`INSERT`/`UPDATE`/`DELETE`）；同 Schema 内部使用 `DeleteBehavior.Restrict` 外键保证引用完整性。在同库单体部署前提下，只读列表与统计查询允许在查询层通过带 Schema 前缀的 Dapper SQL 进行跨 Schema `JOIN`（如 `LEFT JOIN system.users`）。
 4. **单一事实来源（Code First）**：采用 **EF Core Code First Migrations** 管理表结构，每个模块维护独立的迁移历史表（`<schema>.__ef_migrations_history`），杜绝 C# 实体与手写 SQL 不同步。
 5. **可靠异步事件（自研轻量 Outbox）**：区分进程内领域事件（`IDomainEvent`）与跨模块集成事件（`IIntegrationEvent`）；集成事件在 `SaveChangesAsync` 同事务内写入 `system.outbox_messages`，提交后通过 `Channel<bool>` 唤醒后台线程，采用**短事务租约抢占（`FOR UPDATE SKIP LOCKED`）**异步可靠投递。
 6. **全链路 UTC + `TimeProvider`**：后端统一注入 .NET 原生 `TimeProvider` 获取 UTC 时间（禁止直接调用 `DateTime.Now` / `DateTime.UtcNow`），API 统一输出 ISO-8601 UTC 字符串，前端负责本地时区转换。
@@ -164,7 +164,8 @@ public interface IWebChakraModule : IChakraModule
 }
 ```
 
-`Chakra.ApiHost` 启动装配时，按 `Order` 顺序对所有模块执行 `ConfigureServices`，挂载 `ControllerAssembly`，收集 `ApplicationAssemblies` 注册 MediatR / FluentValidation，合并 `ContractAssemblies + ApplicationAssemblies` 扫描注册 `IntegrationEventRegistry`，并在 HTTP 管道中执行 `ConfigureApp` 与 `MapEndpoints`。
+`Chakra.ApiHost` 启动装配时，通过 `ModuleCatalog` 自动扫描运行目录中的 `Chakra.Modules.*.dll`（跳过 `.Contracts.dll`），结合 `Modules` 配置过滤可选业务模块（`IsCore = true` 的 `System` 与 `Logging` 内核模块始终启用），按 `Order` 顺序对所有模块执行 `ConfigureServices`，挂载 `ControllerAssembly`，收集 `ApplicationAssemblies` 注册 MediatR / FluentValidation，合并 `ContractAssemblies + ApplicationAssemblies` 扫描注册 `IntegrationEventRegistry`，注册 `IModuleCatalog`，并在 HTTP 管道中执行 `ConfigureApp` 与 `MapEndpoints`。
+- **编译期裁剪与运行期开关**：`Chakra.ApiHost.csproj` 预置 `<EnabledModules>` MSBuild 属性，支持按客户购买范围 `dotnet publish -p:EnabledModules=...` 剔除未购模块 DLL；运行时支持通过 `Modules:Enabled` / `Modules:RestrictBusinessModules` 控制启停，且 `/api/auth/me` 自动过滤未挂载模块的菜单并下发 `ActiveModules`。
 
 ### 4.2 领域基类分层（`Entity` vs `AuditableEntity`）
 
@@ -253,9 +254,14 @@ Chakra.Modules.<Name>/
 
 ## 7. 数据访问、SaveChanges 管道与 Outbox 闭环
 
-### 7.1 多 Schema EF Core Code First 配置
+### 7.1 多 Schema EF Core Code First 配置与可选双库
 
-各模块在 `ConfigureServices` 中通过 `services.AddModuleDbContext<TDbContext>(configuration, Schema, Order)` 统一装配（`Scoped` 拦截器，**禁用 `AddDbContextPool`**）。每个模块独立的迁移命令：
+各模块在 `ConfigureServices` 中通过 `services.AddModuleDbContext<TDbContext>(configuration, Schema, Order, connectionName)` 统一装配（`Scoped` 拦截器，**禁用 `AddDbContextPool`**）：
+- 默认复用 `DefaultConnection` 对应的共享 `NpgsqlDataSource`（单物理库）；
+- `Logging` 等可选分库模块指定 `connectionName: "LoggingConnection"`——当该连接串未配置、为空或与 `DefaultConnection` 相同时，[NpgsqlDataSourceRegistry](file:///e:/code/DvvbCode/DvvbCode/chakra-blog/chakra_api/src/BuildingBlocks/Chakra.BuildingBlocks.Data/Providers/PostgreSql/NpgsqlDataSourceRegistry.cs) 自动复用主连接池；配置为独立库时自动创建专用连接池、迁移与 `/health/ready` 探活。
+- 若极少数场景需跨 `ModuleDbContext` 强原子事务，注意各上下文默认各自从 `NpgsqlDataSource` 获取连接，不可直接将 `ContextA` 事务传给 `ContextB.Database.UseTransaction(...)`，须通过共享 `DbConnection` 事务协调器统一绑定连接。
+
+每个模块独立的迁移命令：
 
 ```bash
 dotnet ef migrations add Init<Module> \
@@ -324,24 +330,31 @@ SaveChangesAsync() 触发
 
 ---
 
-## 9. 新增业务模块的标准 5 步接入流程 & v1.0 克制清单
+## 9. 新增业务模块接入指南与演进克制清单
 
-### 新增业务模块 5 步法
-1. **创建工程**：在 `src/Modules/<Name>/` 创建 `Chakra.Modules.<Name>`（及按需 `*.Contracts`），加入 `ChakraCore.slnx`。
-2. **配置数据层**：新建 `<Name>DbContext : ModuleDbContext`（固定 `Schema`，保持 `OwnsOutboxTable => false`），生成首个 Migration。
+### 新增业务模块 5 步法（务实极简模式）
+1. **创建工程**：在 `src/Modules/<Name>/` 创建 `Chakra.Modules.<Name>`（**默认不建 `*.Contracts`**，仅在需对外暴露写接口或集成事件时按需拆分），加入 `ChakraCore.slnx`；若多模块共用核心业务主数据（如客户/组织/商品），应归口至独立共享基础模块，避免在业务模块间同步冗余。
+2. **配置数据层**：新建 `<Name>DbContext : ModuleDbContext`（固定 `Schema`，保持 `OwnsOutboxTable => false`），生成首个 Migration；禁止跨 Schema 建物理外键，跨模块联动优先同步接口，Outbox 仅用于外部副作用或异步重试场景。
 3. **声明扩展点**：按需实现 `IPermissionDefinitionProvider`、`IMenuSeedProvider`（以 `code` 作为幂等键）、`IDataSeeder`。
-4. **编写 `<Name>Module.cs`**：实现 `IWebChakraModule`，设置 `Order >= 100`、`ApplicationAssemblies`、`ContractAssemblies`，注册 `AddModuleDbContext` 与服务。
-5. **挂载到组合根**：在 `Chakra.ApiHost.csproj` 添加引用，在 `Program.cs` 的 `modules` 数组追加 `new <Name>Module()`，运行 `dotnet test` 确保架构守卫全部通过。
+4. **编写 `<Name>Module.cs`**：实现 `IWebChakraModule`，设置 `Order >= 100`、`ApplicationAssemblies`（及按需 `ContractAssemblies`），注册 `AddModuleDbContext` 与服务。
+5. **挂载与裁剪**：在 `Chakra.ApiHost.csproj` 添加 `<ProjectReference>`（可按 `$(EnabledModules)` 条件引入，支持私有化编译裁剪），Host 通过 `ModuleCatalog` 自动发现并受 `Modules:Enabled` 控制，最后运行 `dotnet test` 确保架构守卫全部通过。
 
-### v1.0 克制清单（明确“不放进底座”的能力）
+### 克制清单与未来多租户演进原则
 
-| 能力 | 暂不纳入原因 | 未来扩展方式 |
+| 能力 | 暂不纳入原因 | 未来扩展方式与约束 |
 | :--- | :--- | :--- |
-| **多租户（Multi-Tenancy）** | 会使所有 Dapper SQL、全局过滤器、缓存 Key 与局部唯一索引复杂度翻倍 | 确有 SaaS 需求时再以 `ITenantContext` + 拦截器独立演进 |
+| **多租户（Multi-Tenancy）** | 私有化部署与托管客户可控阶段，**独立进程 + 独立库**在升级窗口、故障隔离、连接池安全与按客户裁剪上明显更优 | 托管客户激增后再升级为“共享进程 + 一租户一库”：见下方演进备忘与 3 条自律红线 |
 | **行级数据权限（DataScope）** | 强绑定组织架构与业务语义 | 作为独立业务模块 `Modules.Organization` 按需接入 |
 | **重型调度框架（Hangfire/Quartz）** | 引入大量调度表和运维负担 | 底座仅靠 `BackgroundService` + `IDistributedLock`；复杂 Cron 留作按需引入 |
 | **外部 MQ（RabbitMQ/Kafka）** | 单体阶段属于过度设计 | Outbox 已解耦持久化与派发，当前通过 MediatR `IPublisher` 进程内派发，拆微服务时替换为外部 MQ 投递器即可 |
 | **后端多语言翻译表** | 维护成本高且拖慢查询 | 坚持 `ErrorCode` + 前端国际化映射方案 |
+
+#### 未来“独立进程独立库 → 共享进程独立库”预留红线与改造成本备忘
+- **现阶段必须守住的 3 条零成本纪律（保证未来切多租户时业务代码零改动）**：
+  1. 业务模块严禁直接读取 `IConfiguration.GetConnectionString` 或手动 `new NpgsqlConnection`，必须走 `ModuleDbContext` / `IDbConnectionFactory`。
+  2. 严禁绕开 `ICacheService` 与 `IStorageService`（不在业务代码里直接注 `IMemoryCache` 或自拼本地文件路径）。
+  3. 严禁在应用层用进程级静态字典缓存业务状态。
+- **未来切换共享进程需重点改造的基础设施点位**：`Scoped ITenantContext` 与识别中间件；`NpgsqlDataSourceRegistry` 升级为按 `(tenantId, connectionName)` 路由并压低单租户 `MaxPoolSize`；`ModuleMigrator` 遍历活跃租户库；`ICacheService` / `IStorageService` 统一拼 `{TenantId}:` 前缀；JWT 签发并强校验 `tid` Claim；所有后台 Worker（Outbox、AuditLog、RefreshToken 清理）按租户路由执行。**特别注意**：`PgDistributedLock` 使用会话级 Advisory Lock，不兼容 PgBouncer 事务级连接池，届时若上 PgBouncer 需切换为 Redis 分布式锁或锁专用直连连接。
 
 ---
 
