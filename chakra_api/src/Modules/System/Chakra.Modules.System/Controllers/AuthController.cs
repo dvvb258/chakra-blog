@@ -66,6 +66,7 @@ public sealed class AuthController(ISender sender, ICurrentUser currentUser) : B
     /// <returns>Empty success envelope.</returns>
     [HttpPost("change-password")]
     [Authorize]
+    [EnableRateLimiting(AuthRateLimitPolicy)]
     public async Task<IActionResult> ChangePassword([FromBody] ChangePasswordBody body, CancellationToken cancellationToken)
         => FromResult(await sender.Send(
             new ChangePasswordCommand(currentUser.UserId, body.CurrentPassword, body.NewPassword),

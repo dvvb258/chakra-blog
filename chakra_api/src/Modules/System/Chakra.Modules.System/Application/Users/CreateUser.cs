@@ -97,6 +97,7 @@ public sealed class CreateUserHandler(
             dbContext,
             callerPerms,
             roleIds,
+            request.IsSuperAdmin,
             cancellationToken);
         if (roleValidation is not null)
         {

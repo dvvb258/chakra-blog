@@ -29,4 +29,27 @@ public sealed record AuditLogEntry(
     string? RequestPayload = null,
     string? IpAddress = null,
     string? Details = null,
-    string? ErrorMessage = null);
+    string? ErrorMessage = null)
+{
+    /// <summary>
+    /// Formats exception type names and stack frames without raw exception messages
+    /// so sensitive values (e.g., connection strings or SQL parameters) are never persisted to audit logs.
+    /// </summary>
+    /// <param name="exception">Unhandled exception.</param>
+    /// <returns>Sanitized type and stack trace string.</returns>
+    public static string SanitizeExceptionDetails(Exception exception)
+    {
+        ArgumentNullException.ThrowIfNull(exception);
+
+        var typeChain = new List<string>();
+        for (var current = exception; current is not null; current = current.InnerException)
+        {
+            typeChain.Add(current.GetType().FullName ?? current.GetType().Name);
+        }
+
+        var header = string.Join(" -> ", typeChain);
+        return string.IsNullOrWhiteSpace(exception.StackTrace)
+            ? header
+            : $"{header}{Environment.NewLine}{exception.StackTrace}";
+    }
+}

@@ -4,6 +4,7 @@ using Chakra.BuildingBlocks.Core.Application.Results;
 using Chakra.BuildingBlocks.Core.Common;
 using Chakra.Modules.System.Application.Abstractions;
 using Chakra.Modules.System.Contracts;
+using Chakra.Modules.System.Domain.Constants;
 using Chakra.Modules.System.Infrastructure.Persistence;
 using Chakra.Modules.System.Infrastructure.Services;
 using FluentValidation;
@@ -117,6 +118,21 @@ public sealed class UpdateUserHandler(
         user.UpdateProfile(request.Nickname, request.Email, request.Avatar);
         user.SetActive(request.IsActive, utcNow);
         user.SetSuperAdmin(request.IsSuperAdmin);
+
+        if (superAdminChanged && !request.IsSuperAdmin)
+        {
+            var superRoleBindings = await (
+                from ur in dbContext.UserRoles
+                join r in dbContext.Roles on ur.RoleId equals r.Id
+                where ur.UserId == user.Id && r.Code == IdentityRoleCodes.SuperAdmin
+                select ur)
+                .ToListAsync(cancellationToken);
+
+            if (superRoleBindings.Count > 0)
+            {
+                dbContext.UserRoles.RemoveRange(superRoleBindings);
+            }
+        }
 
         if (accessChanged && !request.IsActive)
         {

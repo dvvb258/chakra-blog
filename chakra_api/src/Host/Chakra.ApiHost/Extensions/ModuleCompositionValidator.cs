@@ -25,7 +25,6 @@ internal static class ModuleCompositionValidator
 
         EnsureDistinct(orderedModules.Select(m => m.Name), "Name");
         EnsureDistinct(orderedModules.Select(m => m.Schema), "Schema");
-        EnsureDistinct(orderedModules.Select(m => m.Order), "Order");
 
         if (!string.Equals(orderedModules[0].Name, "System", StringComparison.Ordinal))
         {
@@ -42,6 +41,20 @@ internal static class ModuleCompositionValidator
         using var scope = rootServices.CreateScope();
         _ = scope.ServiceProvider.GetRequiredService<IUserAccessValidator>();
         _ = scope.ServiceProvider.GetRequiredService<IPermissionChecker>();
+
+        var seenPermissions = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var provider in scope.ServiceProvider.GetServices<IPermissionDefinitionProvider>())
+        {
+            var providerName = provider.GetType().Name;
+            foreach (var permission in provider.GetPermissions())
+            {
+                if (!seenPermissions.TryAdd(permission.Code, providerName))
+                {
+                    throw new InvalidOperationException(
+                        $"Duplicate permission code '{permission.Code}' declared by '{providerName}' and '{seenPermissions[permission.Code]}'.");
+                }
+            }
+        }
 
         var contexts = registrations
             .Select(r => (Registration: r, Context: (DbContext)scope.ServiceProvider.GetRequiredService(r.DbContextType)))

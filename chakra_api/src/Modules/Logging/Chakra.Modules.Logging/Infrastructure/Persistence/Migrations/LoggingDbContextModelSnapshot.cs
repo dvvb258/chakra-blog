@@ -78,7 +78,7 @@ namespace Chakra.Modules.Logging.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("ix_outbox_messages_status_next_retry_at_occurred_at")
                         .HasFilter("status IN ('Pending', 'Processing')");
 
-                    b.ToTable("outbox_messages", "platform", t =>
+                    b.ToTable("outbox_messages", "system", t =>
                         {
                             t.ExcludeFromMigrations();
                         });

@@ -17,11 +17,9 @@ COPY ["src/BuildingBlocks/Chakra.BuildingBlocks.Core/Chakra.BuildingBlocks.Core.
 COPY ["src/BuildingBlocks/Chakra.BuildingBlocks.Data/Chakra.BuildingBlocks.Data.csproj", "src/BuildingBlocks/Chakra.BuildingBlocks.Data/"]
 COPY ["src/BuildingBlocks/Chakra.BuildingBlocks.Infrastructure/Chakra.BuildingBlocks.Infrastructure.csproj", "src/BuildingBlocks/Chakra.BuildingBlocks.Infrastructure/"]
 COPY ["src/BuildingBlocks/Chakra.BuildingBlocks.Web/Chakra.BuildingBlocks.Web.csproj", "src/BuildingBlocks/Chakra.BuildingBlocks.Web/"]
-COPY ["src/Modules/Platform/Chakra.Modules.Platform.Contracts/Chakra.Modules.Platform.Contracts.csproj", "src/Modules/Platform/Chakra.Modules.Platform.Contracts/"]
-COPY ["src/Modules/Platform/Chakra.Modules.Platform/Chakra.Modules.Platform.csproj", "src/Modules/Platform/Chakra.Modules.Platform/"]
+COPY ["src/Modules/System/Chakra.Modules.System.Contracts/Chakra.Modules.System.Contracts.csproj", "src/Modules/System/Chakra.Modules.System.Contracts/"]
+COPY ["src/Modules/System/Chakra.Modules.System/Chakra.Modules.System.csproj", "src/Modules/System/Chakra.Modules.System/"]
 COPY ["src/Modules/Logging/Chakra.Modules.Logging/Chakra.Modules.Logging.csproj", "src/Modules/Logging/Chakra.Modules.Logging/"]
-COPY ["src/Modules/Identity/Chakra.Modules.Identity.Contracts/Chakra.Modules.Identity.Contracts.csproj", "src/Modules/Identity/Chakra.Modules.Identity.Contracts/"]
-COPY ["src/Modules/Identity/Chakra.Modules.Identity/Chakra.Modules.Identity.csproj", "src/Modules/Identity/Chakra.Modules.Identity/"]
 RUN --mount=type=cache,target=/root/.nuget/packages \
     dotnet restore "./src/Host/Chakra.ApiHost/Chakra.ApiHost.csproj"
 COPY . .

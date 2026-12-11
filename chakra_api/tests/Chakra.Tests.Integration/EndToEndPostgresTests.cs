@@ -52,7 +52,7 @@ public sealed class EndToEndPostgresTests(PostgresApiWebApplicationFactory facto
 
         var assignPermsResp = await client.PutAsJsonAsync(
             $"/api/admin/identity/roles/{roleId}/permissions",
-            new { permissionCodes = new[] { "logging:audit_log:view" } });
+            new { permissionCodes = new[] { "logging:audit:view" } });
         assignPermsResp.StatusCode.Should().Be(HttpStatusCode.OK);
 
         var createUserResp = await client.PostAsJsonAsync(
@@ -94,7 +94,7 @@ public sealed class EndToEndPostgresTests(PostgresApiWebApplicationFactory facto
         (await auditorClient.GetAsync("/api/admin/logging/audit-logs")).StatusCode.Should().Be(HttpStatusCode.OK);
         (await auditorClient.GetAsync("/api/admin/identity/users")).StatusCode.Should().Be(HttpStatusCode.Forbidden);
 
-        // Concurrent refresh race with the same token: at most 1 succeeds and reuse invalidates the family.
+        // Concurrent refresh race with the same token: exactly 1 wins without revoking the winning session.
         var refreshTasks = new[]
         {
             auditorClient.PostAsJsonAsync("/api/auth/refresh", new { refreshToken = auditorRefresh }),
@@ -103,6 +103,12 @@ public sealed class EndToEndPostgresTests(PostgresApiWebApplicationFactory facto
         var refreshResponses = await Task.WhenAll(refreshTasks);
         refreshResponses.Count(r => r.StatusCode == HttpStatusCode.OK).Should().Be(1);
         refreshResponses.Count(r => r.StatusCode == HttpStatusCode.Unauthorized).Should().Be(1);
+
+        var winningRefresh = refreshResponses.Single(r => r.StatusCode == HttpStatusCode.OK);
+        using var winningDoc = JsonDocument.Parse(await winningRefresh.Content.ReadAsStringAsync());
+        var winningAccessToken = winningDoc.RootElement.GetProperty("data").GetProperty("accessToken").GetString()!;
+        auditorClient.DefaultRequestHeaders.Authorization = new AuthenticationHeaderValue("Bearer", winningAccessToken);
+        (await auditorClient.GetAsync("/api/admin/logging/audit-logs")).StatusCode.Should().Be(HttpStatusCode.OK);
 
         // Dapper paged query with keyword filter returns the newly created auditor user.
         var usersPageResp = await client.GetAsync("/api/admin/identity/users?keyword=auditor1&pageIndex=1&pageSize=10");

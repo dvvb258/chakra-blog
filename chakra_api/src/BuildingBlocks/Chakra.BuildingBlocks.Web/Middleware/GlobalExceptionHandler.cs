@@ -122,8 +122,8 @@ public sealed class GlobalExceptionHandler : IExceptionHandler
                 TraceId: traceId,
                 Resource: httpContext.Request.Path.Value,
                 IpAddress: httpContext.Connection.RemoteIpAddress?.ToString(),
-                Details: exception.ToString(),
-                ErrorMessage: exception.Message));
+                Details: AuditLogEntry.SanitizeExceptionDetails(exception),
+                ErrorMessage: exception.GetType().Name));
         }
 
         var message = _environment.IsDevelopment()

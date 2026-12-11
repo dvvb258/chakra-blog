@@ -72,7 +72,7 @@ public sealed class SystemConfig : AuditableEntity, IAggregateRoot
             config.Group,
             config.IsPublic,
             SystemConfigChangeType.Created,
-            config.Version,
+            1,
             config.Value));
 
         return config;

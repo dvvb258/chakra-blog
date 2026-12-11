@@ -140,7 +140,7 @@ public sealed class SystemDataSeeder : IDataSeeder
             return;
         }
 
-        if (await _dbContext.Users.AnyAsync(u => u.IsSuperAdmin, cancellationToken))
+        if (await _dbContext.Users.AnyAsync(u => u.IsSuperAdmin && u.IsActive, cancellationToken))
         {
             return;
         }
@@ -148,10 +148,8 @@ public sealed class SystemDataSeeder : IDataSeeder
         var username = (_configuration["Identity:SeedAdmin:Username"] ?? "admin").Trim().ToLowerInvariant();
         if (await _dbContext.Users.IgnoreQueryFilters().AnyAsync(u => u.Username == username, cancellationToken))
         {
-            _logger.LogWarning(
-                "Skipped seeding default super-admin because username '{Username}' already exists.",
-                username);
-            return;
+            throw new InvalidOperationException(
+                $"Cannot seed default super-admin because username '{username}' already exists without active super-admin privileges.");
         }
 
         var configuredPassword = _configuration["Identity:SeedAdmin:Password"];
@@ -173,6 +171,12 @@ public sealed class SystemDataSeeder : IDataSeeder
         }
         else
         {
+            if (!_hostEnvironment.IsDevelopment() && configuredPassword.Length < 8)
+            {
+                throw new InvalidOperationException(
+                    "Identity:SeedAdmin:Password must be at least 8 characters long outside Development.");
+            }
+
             password = configuredPassword;
         }
 
@@ -208,9 +212,17 @@ public sealed class SystemDataSeeder : IDataSeeder
         }
 
         var seedByCode = rawSeeds.ToDictionary(m => m.Code.Trim(), StringComparer.Ordinal);
-        var existingMenus = await _dbContext.Menus
+        var allExistingMenus = await _dbContext.Menus
             .IgnoreQueryFilters()
-            .ToDictionaryAsync(m => m.Code, StringComparer.Ordinal, cancellationToken);
+            .ToListAsync(cancellationToken);
+
+        // Prefer active rows over soft-deleted tombstones if an admin deleted and recreated the same Code.
+        var existingMenus = allExistingMenus
+            .GroupBy(m => m.Code, StringComparer.Ordinal)
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderBy(m => m.IsDeleted).ThenByDescending(m => m.Id).First(),
+                StringComparer.Ordinal);
 
         ValidateMenuSeedHierarchy(rawSeeds, seedByCode, existingMenus, validPermissions);
 
@@ -328,24 +340,24 @@ public sealed class SystemDataSeeder : IDataSeeder
         IReadOnlySet<string> validPermissions,
         CancellationToken cancellationToken)
     {
-        // Prune obsolete permission codes across all roles when modules or permissions are removed.
-        var staleAllRolePermissions = await _dbContext.RolePermissions
-            .Where(rp => !validPermissions.Contains(rp.PermissionCode))
+        // Only synchronize the built-in super_admin role; preserve custom role permissions when optional modules are temporarily disabled.
+        var existingSuperPermissions = await _dbContext.RolePermissions
+            .Where(rp => rp.RoleId == superAdminRoleId)
             .ToListAsync(cancellationToken);
 
-        if (staleAllRolePermissions.Count > 0)
+        foreach (var stalePerm in existingSuperPermissions.Where(rp => !validPermissions.Contains(rp.PermissionCode)))
         {
-            _dbContext.RolePermissions.RemoveRange(staleAllRolePermissions);
+            _dbContext.RolePermissions.Remove(stalePerm);
         }
 
-        var existingSuperPermissions = await _dbContext.RolePermissions
-            .Where(rp => rp.RoleId == superAdminRoleId && validPermissions.Contains(rp.PermissionCode))
+        var existingSuperCodes = existingSuperPermissions
+            .Where(rp => validPermissions.Contains(rp.PermissionCode))
             .Select(rp => rp.PermissionCode)
-            .ToHashSetAsync(StringComparer.Ordinal, cancellationToken);
+            .ToHashSet(StringComparer.Ordinal);
 
         foreach (var code in validPermissions)
         {
-            if (!existingSuperPermissions.Contains(code))
+            if (!existingSuperCodes.Contains(code))
             {
                 _dbContext.RolePermissions.Add(RolePermission.Create(superAdminRoleId, code));
             }

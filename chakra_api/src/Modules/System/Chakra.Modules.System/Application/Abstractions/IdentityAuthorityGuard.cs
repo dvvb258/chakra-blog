@@ -82,6 +82,7 @@ internal static class IdentityAuthorityGuard
         SystemDbContext dbContext,
         IReadOnlySet<string> callerPermissions,
         IReadOnlyCollection<long> roleIds,
+        bool targetIsSuperAdmin,
         CancellationToken cancellationToken)
     {
         if (roleIds.Count == 0)
@@ -100,12 +101,21 @@ internal static class IdentityAuthorityGuard
             return Result.NotFound("IDENTITY.ROLE_NOT_FOUND", "One or more specified roles do not exist.");
         }
 
-        if (roles.Any(r => string.Equals(r.Code, IdentityRoleCodes.SuperAdmin, StringComparison.Ordinal))
-            && !IsSuperAdminCaller(callerPermissions))
+        if (roles.Any(r => string.Equals(r.Code, IdentityRoleCodes.SuperAdmin, StringComparison.Ordinal)))
         {
-            return Result.Forbidden(
-                "IDENTITY.FORBIDDEN_SUPER_ADMIN_ROLE",
-                "Only active super-administrators can assign the super_admin role.");
+            if (!IsSuperAdminCaller(callerPermissions))
+            {
+                return Result.Forbidden(
+                    "IDENTITY.FORBIDDEN_SUPER_ADMIN_ROLE",
+                    "Only active super-administrators can assign the super_admin role.");
+            }
+
+            if (!targetIsSuperAdmin)
+            {
+                return Result.Validation(
+                    "IDENTITY.SUPER_ADMIN_ROLE_REQUIRES_FLAG",
+                    "The super_admin role can only be assigned to super-administrator accounts.");
+            }
         }
 
         if (!IsSuperAdminCaller(callerPermissions))

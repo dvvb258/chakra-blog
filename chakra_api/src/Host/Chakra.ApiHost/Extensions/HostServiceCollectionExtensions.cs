@@ -36,22 +36,28 @@ public static class HostServiceCollectionExtensions
     /// </summary>
     /// <param name="services">Service collection.</param>
     /// <param name="configuration">Application configuration.</param>
+    /// <param name="includeJwt">Whether to validate JWT options (skipped in <c>--migrate-only</c> mode).</param>
     /// <returns>The updated service collection.</returns>
     public static IServiceCollection AddHostOptions(
         this IServiceCollection services,
-        IConfiguration configuration)
+        IConfiguration configuration,
+        bool includeJwt = true)
     {
         services.AddOptions<SnowflakeOptions>()
             .Bind(configuration.GetSection(SnowflakeOptions.SectionName))
             .ValidateDataAnnotations()
             .ValidateOnStart();
 
-        services.AddOptions<JwtOptions>()
-            .Bind(configuration.GetSection(JwtOptions.SectionName))
-            .ValidateDataAnnotations()
-            .ValidateOnStart();
+        if (includeJwt)
+        {
+            services.AddOptions<JwtOptions>()
+                .Bind(configuration.GetSection(JwtOptions.SectionName))
+                .ValidateDataAnnotations()
+                .ValidateOnStart();
 
-        services.AddSingleton<IValidateOptions<JwtOptions>, JwtOptionsValidator>();
+            services.AddSingleton<IValidateOptions<JwtOptions>, JwtOptionsValidator>();
+        }
+
         return services;
     }
 

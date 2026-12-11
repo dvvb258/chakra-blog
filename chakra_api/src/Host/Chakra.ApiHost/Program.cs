@@ -78,7 +78,7 @@ public class Program
             // =========================================================================
             // 3. Foundation Services & Fail-Fast Options Validation
             // =========================================================================
-            builder.Services.AddHostOptions(builder.Configuration);
+            builder.Services.AddHostOptions(builder.Configuration, includeJwt: !migrateOnly);
 
             var workerId = builder.Configuration.GetValue<ushort>("Snowflake:WorkerId", 1);
             SnowflakeIdGenerator.Initialize(workerId);
@@ -87,45 +87,49 @@ public class Program
             builder.Services.AddBuildingBlocksInfrastructure(builder.Configuration);
             builder.Services.AddBuildingBlocksWeb();
 
-            builder.Services.Configure<ForwardedHeadersOptions>(options =>
-                ForwardedHeadersSetup.Configure(options, builder.Configuration));
-
-            var corsEnabled = builder.Services.AddHostCors(builder.Configuration);
-            builder.Services.AddHostRateLimiting();
-            builder.Services.AddHostAuthentication(builder.Configuration);
-            builder.Services.AddHostHealthChecks();
-
-            // =========================================================================
-            // 4. MVC Controllers, JSON Options & Native OpenAPI
-            // =========================================================================
-            static void ConfigureJsonSerializerOptions(System.Text.Json.JsonSerializerOptions serializerOptions)
+            var corsEnabled = false;
+            if (!migrateOnly)
             {
-                serializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
-            }
+                builder.Services.Configure<ForwardedHeadersOptions>(options =>
+                    ForwardedHeadersSetup.Configure(options, builder.Configuration));
 
-            builder.Services.ConfigureHttpJsonOptions(options => ConfigureJsonSerializerOptions(options.SerializerOptions));
+                corsEnabled = builder.Services.AddHostCors(builder.Configuration);
+                builder.Services.AddHostRateLimiting();
+                builder.Services.AddHostAuthentication(builder.Configuration);
+                builder.Services.AddHostHealthChecks();
 
-            var mvcBuilder = builder.Services.AddControllers()
-                .AddJsonOptions(options => ConfigureJsonSerializerOptions(options.JsonSerializerOptions));
-
-            foreach (var module in orderedModules)
-            {
-                if (module is IWebChakraModule webModule && webModule.ControllerAssembly is not null)
+                // =========================================================================
+                // 4. MVC Controllers, JSON Options & Native OpenAPI
+                // =========================================================================
+                static void ConfigureJsonSerializerOptions(System.Text.Json.JsonSerializerOptions serializerOptions)
                 {
-                    mvcBuilder.AddApplicationPart(webModule.ControllerAssembly);
+                    serializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
                 }
+
+                builder.Services.ConfigureHttpJsonOptions(options => ConfigureJsonSerializerOptions(options.SerializerOptions));
+
+                var mvcBuilder = builder.Services.AddControllers()
+                    .AddJsonOptions(options => ConfigureJsonSerializerOptions(options.JsonSerializerOptions));
+
+                foreach (var module in orderedModules)
+                {
+                    if (module is IWebChakraModule webModule && webModule.ControllerAssembly is not null)
+                    {
+                        mvcBuilder.AddApplicationPart(webModule.ControllerAssembly);
+                    }
+                }
+
+                builder.Services.Configure<RouteOptions>(options =>
+                {
+                    options.LowercaseUrls = true;
+                    options.LowercaseQueryStrings = false;
+                });
+
+                builder.Services.AddOpenApi(options =>
+                {
+                    options.AddDocumentTransformer<BearerSecurityDocumentTransformer>();
+                });
             }
-
-            builder.Services.Configure<RouteOptions>(options =>
-            {
-                options.LowercaseUrls = true;
-                options.LowercaseQueryStrings = false;
-            });
-
-            builder.Services.AddOpenApi(options =>
-            {
-                options.AddDocumentTransformer<BearerSecurityDocumentTransformer>();
-            });
 
             // =========================================================================
             // 5. CQRS Pipeline (MediatR 12.5.0) & Module Registration

@@ -118,20 +118,22 @@ public sealed class LocalFileStorageService : IStorageService
         }
 
         var physicalPath = ResolveSafePhysicalPath(objectKey);
-        if (!File.Exists(physicalPath))
+        try
+        {
+            Stream stream = new FileStream(
+                physicalPath,
+                FileMode.Open,
+                FileAccess.Read,
+                FileShare.Read,
+                bufferSize: 81920,
+                useAsync: true);
+
+            return Task.FromResult<Stream?>(stream);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
         {
             return Task.FromResult<Stream?>(null);
         }
-
-        Stream stream = new FileStream(
-            physicalPath,
-            FileMode.Open,
-            FileAccess.Read,
-            FileShare.Read,
-            bufferSize: 81920,
-            useAsync: true);
-
-        return Task.FromResult<Stream?>(stream);
     }
 
     /// <inheritdoc />

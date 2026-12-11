@@ -32,8 +32,7 @@ public sealed class RefreshTokenCommandValidator : AbstractValidator<RefreshToke
 
 /// <summary>
 /// Handles <see cref="RefreshTokenCommand"/> with atomic refresh token rotation and token-family reuse detection.
-/// Reusing an already-revoked token (or losing a concurrent rotation race) immediately invalidates the entire token family
-/// and active access tokens.
+/// Distinguishes normal revocations/expirations and in-flight concurrent races from delayed rotated-token reuse.
 /// </summary>
 public sealed class RefreshTokenHandler(
     SystemDbContext dbContext,
@@ -42,6 +41,8 @@ public sealed class RefreshTokenHandler(
     TimeProvider timeProvider)
     : ICommandHandler<RefreshTokenCommand, Result<LoginResponse>>
 {
+    private static readonly TimeSpan ConcurrentRotationGraceWindow = TimeSpan.FromSeconds(2);
+
     /// <inheritdoc />
     public async Task<Result<LoginResponse>> Handle(RefreshTokenCommand request, CancellationToken cancellationToken)
     {
@@ -60,7 +61,7 @@ public sealed class RefreshTokenHandler(
 
         if (existing.IsRevoked)
         {
-            return await HandleTokenReuseAsync(existing.FamilyId, existing.UserId, utcNow, cancellationToken);
+            return await HandleRevokedTokenAsync(existing, utcNow, cancellationToken);
         }
 
         if (existing.ExpiresAt <= utcNow)
@@ -117,7 +118,7 @@ public sealed class RefreshTokenHandler(
             {
                 await transaction.RollbackAsync(cancellationToken);
                 dbContext.ChangeTracker.Clear();
-                return await HandleTokenReuseAsync(existing.FamilyId, existing.UserId, utcNow, cancellationToken);
+                return await ResolveLostRaceAsync(existing.Id, utcNow, cancellationToken);
             }
 
             dbContext.RefreshTokens.Add(replacement);
@@ -135,7 +136,7 @@ public sealed class RefreshTokenHandler(
             catch (ConcurrencyException)
             {
                 dbContext.ChangeTracker.Clear();
-                return await HandleTokenReuseAsync(existing.FamilyId, existing.UserId, utcNow, cancellationToken);
+                return await ResolveLostRaceAsync(existing.Id, utcNow, cancellationToken);
             }
         }
 
@@ -145,6 +146,75 @@ public sealed class RefreshTokenHandler(
             newPair.RawRefreshToken,
             newPair.RefreshTokenExpiresAt,
             new UserSummaryDto(user.Id, user.Username, user.Nickname, user.Email, user.Avatar, user.IsActive)));
+    }
+
+    private async Task<Result<LoginResponse>> ResolveLostRaceAsync(
+        long tokenId,
+        DateTimeOffset utcNow,
+        CancellationToken cancellationToken)
+    {
+        var latest = await dbContext.RefreshTokens
+            .AsNoTracking()
+            .FirstOrDefaultAsync(rt => rt.Id == tokenId, cancellationToken);
+
+        if (latest is null)
+        {
+            return Result<LoginResponse>.Unauthorized(
+                "IDENTITY.INVALID_REFRESH_TOKEN",
+                "Refresh token is invalid.");
+        }
+
+        if (latest.IsRevoked)
+        {
+            return await HandleRevokedTokenAsync(latest, utcNow, cancellationToken);
+        }
+
+        if (latest.ExpiresAt <= utcNow)
+        {
+            return Result<LoginResponse>.Unauthorized(
+                "IDENTITY.REFRESH_TOKEN_EXPIRED",
+                "Refresh token has expired.");
+        }
+
+        return Result<LoginResponse>.Unauthorized(
+            "IDENTITY.INVALID_REFRESH_TOKEN",
+            "Refresh token is invalid.");
+    }
+
+    private async Task<Result<LoginResponse>> HandleRevokedTokenAsync(
+        RefreshToken token,
+        DateTimeOffset utcNow,
+        CancellationToken cancellationToken)
+    {
+        if (string.Equals(token.RevokeReason, "Expired", StringComparison.Ordinal))
+        {
+            return Result<LoginResponse>.Unauthorized(
+                "IDENTITY.REFRESH_TOKEN_EXPIRED",
+                "Refresh token has expired.");
+        }
+
+        if (string.Equals(token.RevokeReason, "Refresh token reuse detected", StringComparison.Ordinal))
+        {
+            return Result<LoginResponse>.Unauthorized(
+                "IDENTITY.REFRESH_TOKEN_REUSED",
+                "Refresh token reuse detected; session has been revoked.");
+        }
+
+        if (!string.Equals(token.RevokeReason, "Rotated", StringComparison.Ordinal))
+        {
+            return Result<LoginResponse>.Unauthorized(
+                "IDENTITY.INVALID_REFRESH_TOKEN",
+                "Refresh token has been revoked.");
+        }
+
+        if (token.RevokedAt.HasValue && utcNow - token.RevokedAt.Value < ConcurrentRotationGraceWindow)
+        {
+            return Result<LoginResponse>.Unauthorized(
+                "IDENTITY.REFRESH_TOKEN_CONCURRENT",
+                "Refresh token was already rotated by a concurrent request.");
+        }
+
+        return await HandleTokenReuseAsync(token.FamilyId, token.UserId, utcNow, cancellationToken);
     }
 
     private async Task<Result<LoginResponse>> HandleTokenReuseAsync(

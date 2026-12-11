@@ -4,7 +4,7 @@ using Chakra.BuildingBlocks.Core.Exceptions;
 namespace Chakra.Modules.System.Domain.Entities;
 
 /// <summary>
-/// RBAC role aggregate stored in <c>identity.roles</c>.
+/// RBAC role aggregate stored in <c>system.roles</c>.
 /// </summary>
 public sealed class Role : AuditableEntity, IAggregateRoot
 {

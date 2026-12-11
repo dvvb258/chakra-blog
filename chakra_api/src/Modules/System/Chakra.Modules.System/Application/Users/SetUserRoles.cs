@@ -69,6 +69,7 @@ public sealed class SetUserRolesHandler(
             dbContext,
             callerPerms,
             roleIds,
+            user.IsSuperAdmin,
             cancellationToken);
         if (roleValidation is not null)
         {

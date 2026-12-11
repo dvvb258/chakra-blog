@@ -228,7 +228,7 @@ public class IdentityModuleTests
                 rotated.Value.RefreshToken.Should().NotBe(firstRefreshToken);
             }
 
-            // 3. Reusing the already-rotated firstRefreshToken triggers family revocation and invalidates JWTs.
+            // 3. Reusing the already-rotated firstRefreshToken after grace window triggers family revocation and invalidates JWTs.
             timeProvider.AdvanceBy(TimeSpan.FromSeconds(5));
             using (var reuseScope = provider.CreateScope())
             {
@@ -244,6 +244,42 @@ public class IdentityModuleTests
                 reused.ErrorCode.Should().Be("IDENTITY.REFRESH_TOKEN_REUSED");
 
                 (await accessValidator.ValidateAsync(userId, firstTokenIssuedAt)).Should().BeFalse();
+            }
+
+            // 3b. Resubmitting a normally logged-out or expired token must return 401 WITHOUT revoking active sessions.
+            using (var normalRevokeScope = provider.CreateScope())
+            {
+                var db = normalRevokeScope.ServiceProvider.GetRequiredService<SystemDbContext>();
+                var tokenService = normalRevokeScope.ServiceProvider.GetRequiredService<ITokenService>();
+                var cacheService = normalRevokeScope.ServiceProvider.GetRequiredService<ICacheService>();
+                var accessValidator = normalRevokeScope.ServiceProvider.GetRequiredService<IUserAccessValidator>();
+
+                var activeIssuedAt = timeProvider.GetUtcNow();
+                var loggedOutToken = RefreshToken.Create(
+                    userId,
+                    familyId: 7771L,
+                    tokenService.HashRefreshToken("raw-logged-out"),
+                    activeIssuedAt.AddDays(7),
+                    activeIssuedAt);
+                loggedOutToken.Revoke(activeIssuedAt, "User logged out");
+
+                var activeSibling = RefreshToken.Create(
+                    userId,
+                    familyId: 7772L,
+                    tokenService.HashRefreshToken("raw-active-sibling"),
+                    activeIssuedAt.AddDays(7),
+                    activeIssuedAt);
+
+                db.RefreshTokens.AddRange(loggedOutToken, activeSibling);
+                await db.SaveChangesAsync();
+
+                var retryLoggedOut = await new RefreshTokenHandler(db, tokenService, cacheService, timeProvider)
+                    .Handle(new RefreshTokenCommand("raw-logged-out"), CancellationToken.None);
+
+                retryLoggedOut.IsFailure.Should().BeTrue();
+                retryLoggedOut.ErrorCode.Should().Be("IDENTITY.INVALID_REFRESH_TOKEN");
+                (await db.RefreshTokens.AsNoTracking().SingleAsync(rt => rt.Id == activeSibling.Id)).IsRevoked.Should().BeFalse();
+                (await accessValidator.ValidateAsync(userId, activeIssuedAt)).Should().BeTrue();
             }
 
             // 4. Disable user emits UserDisabledIntegrationEvent and blocks subsequent logins.
@@ -438,10 +474,22 @@ public class IdentityModuleTests
             (await assignPermsHandler.Handle(new AssignRolePermissionsCommand(mgrRole.Id, [IdentityPermissions.RoleManage]), CancellationToken.None))
                 .ErrorCode.Should().Be("IDENTITY.PRIVILEGE_ESCALATION");
 
-            // 3. Last active super-admin cannot be demoted or deleted even by super-admin.
+            // 3. Last active super-admin cannot be demoted or deleted even by super-admin;
+            //    when a second super-admin exists, demoting strips both IsSuperAdmin and super_admin role binding.
             var superUpdateHandler = new UpdateUserHandler(db, superActor, checker, cacheService, distributedLock, timeProvider);
             (await superUpdateHandler.Handle(new UpdateUserCommand(superAdmin.Id, "Root", null, null, true, IsSuperAdmin: false), CancellationToken.None))
                 .ErrorCode.Should().Be("IDENTITY.LAST_SUPER_ADMIN");
+
+            var secondSuper = User.Create("root2", hasher.HashPassword("Root2#12345"), "Root Two", null, null, isSuperAdmin: true, timeProvider.GetUtcNow());
+            db.Users.Add(secondSuper);
+            db.UserRoles.Add(UserRole.Create(secondSuper.Id, superRole.Id));
+            db.RolePermissions.Add(RolePermission.Create(superRole.Id, IdentityPermissions.UserView));
+            await db.SaveChangesAsync();
+
+            (await superUpdateHandler.Handle(new UpdateUserCommand(secondSuper.Id, "Root Two", null, null, true, IsSuperAdmin: false), CancellationToken.None))
+                .IsSuccess.Should().BeTrue();
+            (await db.UserRoles.AnyAsync(ur => ur.UserId == secondSuper.Id && ur.RoleId == superRole.Id)).Should().BeFalse();
+            (await checker.GetUserPermissionsAsync(secondSuper.Id)).Should().BeEmpty();
 
             // 4. Diff-based SetUserRoles preserves existing UserRole row ID when retaining a role.
             var existingUserRoleId = await db.UserRoles
@@ -575,7 +623,7 @@ public class IdentityModuleTests
     }
 
     [Fact]
-    public async Task SystemDataSeeder_ShouldRespectDisabledFlagInDev_PreserveSoftDeletedMenus_AndPruneStaleRolePerms()
+    public async Task SystemDataSeeder_ShouldRespectDisabledFlagInDev_PreserveSoftDeletedMenusAndCustomPerms_AndHandleRecreatedMenu()
     {
         var (provider, timeProvider) = BuildIdentityServices($"seed-lifecycle-{Guid.NewGuid()}");
         await using (provider)
@@ -591,7 +639,7 @@ public class IdentityModuleTests
 
             var customRole = Role.Create("legacy", "Legacy Role");
             db.Roles.Add(customRole);
-            db.RolePermissions.Add(RolePermission.Create(customRole.Id, "obsolete:permission:code"));
+            db.RolePermissions.Add(RolePermission.Create(customRole.Id, "disabled_module:item:view"));
             await db.SaveChangesAsync();
 
             var seeder = new SystemDataSeeder(
@@ -609,8 +657,9 @@ public class IdentityModuleTests
             // Enabled=false must skip admin seeding even in Development.
             (await db.Users.AnyAsync()).Should().BeFalse();
 
-            // Obsolete permissions must be pruned across all roles.
-            (await db.RolePermissions.AnyAsync(rp => rp.RoleId == customRole.Id)).Should().BeFalse();
+            // Custom role permissions from temporarily disabled modules must NOT be wiped on startup.
+            (await db.RolePermissions.AnyAsync(rp => rp.RoleId == customRole.Id && rp.PermissionCode == "disabled_module:item:view"))
+                .Should().BeTrue();
 
             // Soft-deleted seed menu must stay soft-deleted on subsequent SeedAsync runs.
             var postsMenu = await db.Menus.SingleAsync(m => m.Code == "blog:posts");
@@ -620,6 +669,15 @@ public class IdentityModuleTests
             await seeder.SeedAsync();
             (await db.Menus.AnyAsync(m => m.Code == "blog:posts")).Should().BeFalse();
             (await db.Menus.IgnoreQueryFilters().SingleAsync(m => m.Code == "blog:posts")).IsDeleted.Should().BeTrue();
+
+            // Recreating a menu with the same Code after soft-deletion must not crash subsequent SeedAsync runs.
+            var recreated = Menu.Create("blog:posts", postsMenu.ParentId, "Recreated Posts", MenuType.Page, "/blog/posts", "blog/posts/index", "file", "blog:post:view", 401);
+            db.Menus.Add(recreated);
+            await db.SaveChangesAsync();
+
+            await seeder.SeedAsync();
+            var activePosts = await db.Menus.SingleAsync(m => m.Code == "blog:posts");
+            activePosts.Id.Should().Be(recreated.Id);
         }
     }
 }

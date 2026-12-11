@@ -56,7 +56,7 @@ docker compose ps
 
 ### 默认初始化账号（首次建库自动写入）
 
-当 `identity.users` 表为空时，[IdentityDataSeeder](../chakra_api/src/Modules/Identity/Chakra.Modules.Identity/Infrastructure/Seeding/IdentityDataSeeder.cs) 会自动创建内置角色（`super_admin`、`user`）、聚合菜单/权限并创建默认超级管理员：
+当 `system.users` 表为空时，[SystemDataSeeder](../chakra_api/src/Modules/System/Chakra.Modules.System/Infrastructure/Seeding/SystemDataSeeder.cs) 会自动创建内置角色（`super_admin`、`user`）、聚合菜单/权限并创建默认超级管理员：
 
 - **`Development` 环境默认账号**：`admin` / `Chakra@2026!`（仅限本地 `Development` 兜底，可通过 `Identity:SeedAdmin:Username` / `Password` 覆盖）。
 - **非 `Development` 环境强约束**：严禁使用模板弱口令，必须显式设置 `Identity:SeedAdmin:Password`（非占位符），或设置 `Identity:SeedAdmin:Enabled=false` 跳过引导账号写入，否则启动与 `--migrate-only` 会直接 fail-fast。
@@ -76,7 +76,7 @@ docker compose ps
 dotnet run --project chakra_api/src/Host/Chakra.ApiHost -- --migrate-only
 ```
 
-执行成功后会在 PostgreSQL 中创建 `platform`、`logging`、`identity` 三个 schema 下的全部表及初始种子数据，随后进程自动退出。
+执行成功后会在 PostgreSQL 中创建 `system`、`logging` 两个 schema 下的全部表及初始种子数据，随后进程自动退出。
 
 ### 4.2 启动 API 服务
 

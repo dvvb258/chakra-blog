@@ -55,6 +55,9 @@ public sealed class LoginHandler(
     TimeProvider timeProvider)
     : ICommandHandler<LoginCommand, Result<LoginResponse>>
 {
+    // Constant PBKDF2 dummy hash used when username does not exist to prevent timing enumeration.
+    private const string DummyPasswordHash = "pbkdf2-sha256$210000$AAAAAAAAAAAAAAAAAAAAAA==$AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=";
+
     /// <inheritdoc />
     public async Task<Result<LoginResponse>> Handle(LoginCommand request, CancellationToken cancellationToken)
     {
@@ -62,7 +65,15 @@ public sealed class LoginHandler(
         var user = await dbContext.Users
             .FirstOrDefaultAsync(u => u.Username == normalizedUsername, cancellationToken);
 
-        if (user is null || !passwordHasher.VerifyPassword(request.Password, user.PasswordHash))
+        if (user is null)
+        {
+            _ = passwordHasher.VerifyPassword(request.Password, DummyPasswordHash);
+            return Result<LoginResponse>.Unauthorized(
+                "IDENTITY.INVALID_CREDENTIALS",
+                "Invalid username or password.");
+        }
+
+        if (!passwordHasher.VerifyPassword(request.Password, user.PasswordHash))
         {
             return Result<LoginResponse>.Unauthorized(
                 "IDENTITY.INVALID_CREDENTIALS",

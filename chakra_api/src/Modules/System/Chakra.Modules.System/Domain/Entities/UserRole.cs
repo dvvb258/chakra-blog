@@ -3,7 +3,7 @@ using Chakra.BuildingBlocks.Core.Domain;
 namespace Chakra.Modules.System.Domain.Entities;
 
 /// <summary>
-/// Join entity linking a user to a role in <c>identity.user_roles</c>.
+/// Join entity linking a user to a role in <c>system.user_roles</c>.
 /// </summary>
 public sealed class UserRole : Entity
 {

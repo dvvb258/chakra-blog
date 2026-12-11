@@ -115,6 +115,6 @@ public sealed class AuditLogBehavior<TRequest, TResponse> : IPipelineBehavior<TR
             ConflictException conflictEx => (conflictEx.ErrorCode, conflictEx.Message, null),
             ConcurrencyException cex => (cex.ErrorCode, cex.Message, null),
             DomainException dex => (dex.ErrorCode, dex.Message, null),
-            _ => ("SYSTEM.INTERNAL_ERROR", ex.Message, ex.ToString()),
+            _ => ("SYSTEM.INTERNAL_ERROR", ex.GetType().Name, AuditLogEntry.SanitizeExceptionDetails(ex)),
         };
 }

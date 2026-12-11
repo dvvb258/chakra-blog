@@ -113,8 +113,9 @@ public class GlobalExceptionHandlerTests
         auditQueue.Entries.Should().ContainSingle();
         auditQueue.Entries[0].TraceId.Should().Be("trace-500");
         auditQueue.Entries[0].ErrorCode.Should().Be("SYSTEM.INTERNAL_ERROR");
-        auditQueue.Entries[0].ErrorMessage.Should().Be("sensitive connection string leaked");
-        auditQueue.Entries[0].Details.Should().Contain("sensitive connection string leaked");
+        auditQueue.Entries[0].ErrorMessage.Should().Be(nameof(InvalidOperationException));
+        auditQueue.Entries[0].Details.Should().Contain(typeof(InvalidOperationException).FullName!);
+        auditQueue.Entries[0].Details.Should().NotContain("sensitive connection string leaked");
     }
 
     [Fact]
