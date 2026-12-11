@@ -12,6 +12,7 @@ using Microsoft.Extensions.Diagnostics.HealthChecks;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Tokens;
 using Npgsql;
+using StackExchange.Redis;
 
 namespace Chakra.ApiHost.Extensions;
 
@@ -118,6 +119,7 @@ public static class HostServiceCollectionExtensions
                         var validator = context.HttpContext.RequestServices.GetService<IUserAccessValidator>();
                         if (validator is null)
                         {
+                            context.Fail("User access validator service is not configured.");
                             return;
                         }
 
@@ -130,10 +132,19 @@ public static class HostServiceCollectionExtensions
                             return;
                         }
 
-                        var iatRaw = context.Principal?.FindFirstValue(JwtRegisteredClaimNames.Iat);
-                        var issuedAt = long.TryParse(iatRaw, out var iatSeconds)
-                            ? DateTimeOffset.FromUnixTimeSeconds(iatSeconds)
-                            : DateTimeOffset.MinValue;
+                        var iatMsRaw = context.Principal?.FindFirstValue("iat_ms");
+                        DateTimeOffset issuedAt;
+                        if (long.TryParse(iatMsRaw, out var iatMs))
+                        {
+                            issuedAt = DateTimeOffset.FromUnixTimeMilliseconds(iatMs);
+                        }
+                        else
+                        {
+                            var iatRaw = context.Principal?.FindFirstValue(JwtRegisteredClaimNames.Iat);
+                            issuedAt = long.TryParse(iatRaw, out var iatSeconds)
+                                ? DateTimeOffset.FromUnixTimeSeconds(iatSeconds)
+                                : DateTimeOffset.MinValue;
+                        }
 
                         var isValid = await validator.ValidateAsync(
                             userId,
@@ -230,7 +241,7 @@ public static class HostServiceCollectionExtensions
     }
 
     /// <summary>
-    /// Registers liveness and readiness health checks (PostgreSQL connectivity).
+    /// Registers liveness and readiness health checks (PostgreSQL and optional Redis connectivity).
     /// </summary>
     /// <param name="services">Service collection.</param>
     /// <returns>The updated service collection.</returns>
@@ -238,7 +249,8 @@ public static class HostServiceCollectionExtensions
     {
         services.AddHealthChecks()
             .AddCheck("self", () => HealthCheckResult.Healthy(), tags: ["live"])
-            .AddCheck<PostgresReadinessHealthCheck>("postgresql", tags: ["ready"]);
+            .AddCheck<PostgresReadinessHealthCheck>("postgresql", tags: ["ready"])
+            .AddCheck<RedisReadinessHealthCheck>("redis", tags: ["ready"]);
 
         return services;
     }
@@ -274,7 +286,7 @@ public static class HostServiceCollectionExtensions
             var dataSource = _serviceProvider.GetService<NpgsqlDataSource>();
             if (dataSource is null)
             {
-                return HealthCheckResult.Healthy("No database connection string configured.");
+                return HealthCheckResult.Unhealthy("PostgreSQL connection string is not configured.");
             }
 
             try
@@ -288,6 +300,44 @@ public static class HostServiceCollectionExtensions
             catch (Exception ex)
             {
                 return HealthCheckResult.Unhealthy("PostgreSQL connectivity check failed.", ex);
+            }
+        }
+    }
+
+    private sealed class RedisReadinessHealthCheck : IHealthCheck
+    {
+        private readonly IServiceProvider _serviceProvider;
+        private readonly IConfiguration _configuration;
+
+        public RedisReadinessHealthCheck(IServiceProvider serviceProvider, IConfiguration configuration)
+        {
+            _serviceProvider = serviceProvider;
+            _configuration = configuration;
+        }
+
+        public async Task<HealthCheckResult> CheckHealthAsync(
+            HealthCheckContext context,
+            CancellationToken cancellationToken = default)
+        {
+            if (!_configuration.GetValue<bool>("Redis:Enabled"))
+            {
+                return HealthCheckResult.Healthy("Redis is disabled.");
+            }
+
+            var multiplexer = _serviceProvider.GetService<IConnectionMultiplexer>();
+            if (multiplexer is null || !multiplexer.IsConnected)
+            {
+                return HealthCheckResult.Unhealthy("Redis connection multiplexer is not connected.");
+            }
+
+            try
+            {
+                await multiplexer.GetDatabase().PingAsync();
+                return HealthCheckResult.Healthy();
+            }
+            catch (Exception ex)
+            {
+                return HealthCheckResult.Unhealthy("Redis connectivity check failed.", ex);
             }
         }
     }

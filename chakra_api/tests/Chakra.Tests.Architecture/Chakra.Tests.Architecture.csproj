@@ -23,6 +23,7 @@
   <ItemGroup>
     <ProjectReference Include="..\..\src\BuildingBlocks\Chakra.BuildingBlocks.Core\Chakra.BuildingBlocks.Core.csproj" />
     <ProjectReference Include="..\..\src\BuildingBlocks\Chakra.BuildingBlocks.Data\Chakra.BuildingBlocks.Data.csproj" />
+    <ProjectReference Include="..\..\src\BuildingBlocks\Chakra.BuildingBlocks.Infrastructure\Chakra.BuildingBlocks.Infrastructure.csproj" />
     <ProjectReference Include="..\..\src\BuildingBlocks\Chakra.BuildingBlocks.Web\Chakra.BuildingBlocks.Web.csproj" />
     <ProjectReference Include="..\..\src\Host\Chakra.ApiHost\Chakra.ApiHost.csproj" />
   </ItemGroup>

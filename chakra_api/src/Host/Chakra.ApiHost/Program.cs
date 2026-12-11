@@ -5,11 +5,14 @@ using Chakra.BuildingBlocks.Core.Domain;
 using Chakra.BuildingBlocks.Data.Extensions;
 using Chakra.BuildingBlocks.Data.Migrations;
 using Chakra.BuildingBlocks.Data.Outbox;
+using Chakra.BuildingBlocks.Infrastructure.Extensions;
 using Chakra.BuildingBlocks.Web.Extensions;
-using Chakra.BuildingBlocks.Web.Json;
 using Chakra.BuildingBlocks.Web.Middleware;
 using Chakra.BuildingBlocks.Web.Modularity;
 using Chakra.BuildingBlocks.Web.OpenApi;
+using Chakra.Modules.Identity;
+using Chakra.Modules.Logging;
+using Chakra.Modules.Platform;
 using FluentValidation;
 using MediatR;
 using Microsoft.AspNetCore.Diagnostics.HealthChecks;
@@ -28,6 +31,7 @@ public class Program
 
     /// <summary>
     /// Bootstraps DI containers, modular assemblies, and the ASP.NET Core middleware pipeline.
+    /// Supports <c>--migrate-only</c> to execute migrations/seeding and exit without starting Kestrel.
     /// </summary>
     /// <param name="args">Command-line arguments.</param>
     public static async Task Main(string[] args)
@@ -41,6 +45,7 @@ public class Program
         try
         {
             var builder = WebApplication.CreateBuilder(args);
+            var migrateOnly = args.Contains("--migrate-only", StringComparer.OrdinalIgnoreCase);
 
             // =========================================================================
             // 1. Host Limits, Graceful Shutdown & Serilog
@@ -68,7 +73,12 @@ public class Program
             // =========================================================================
             // 2. Module Registry (Modular Monolith Composition)
             // =========================================================================
-            IChakraModule[] modules = [];
+            IChakraModule[] modules =
+            [
+                new PlatformModule(),
+                new LoggingModule(),
+                new IdentityModule(),
+            ];
             var orderedModules = modules.OrderBy(m => m.Order).ToArray();
 
             // =========================================================================
@@ -80,6 +90,7 @@ public class Program
             SnowflakeIdGenerator.Initialize(workerId);
 
             builder.Services.AddBuildingBlocksData(builder.Configuration);
+            builder.Services.AddBuildingBlocksInfrastructure(builder.Configuration);
             builder.Services.AddBuildingBlocksWeb();
 
             builder.Services.Configure<ForwardedHeadersOptions>(options =>
@@ -91,14 +102,14 @@ public class Program
             builder.Services.AddHostHealthChecks();
 
             // =========================================================================
-            // 4. MVC Controllers, JSON Converters & Native OpenAPI
+            // 4. MVC Controllers, JSON Options & Native OpenAPI
             // =========================================================================
-            var mvcBuilder = builder.Services.AddControllers()
-                .AddJsonOptions(options =>
-                {
-                    options.JsonSerializerOptions.Converters.Add(new LongToStringJsonConverter());
-                    options.JsonSerializerOptions.Converters.Add(new NullableLongToStringJsonConverter());
-                });
+            builder.Services.ConfigureHttpJsonOptions(options =>
+            {
+                options.SerializerOptions.PropertyNamingPolicy = System.Text.Json.JsonNamingPolicy.CamelCase;
+            });
+
+            var mvcBuilder = builder.Services.AddControllers();
 
             foreach (var module in orderedModules)
             {
@@ -116,7 +127,7 @@ public class Program
 
             builder.Services.AddOpenApi(options =>
             {
-                options.AddSchemaTransformer<LongToStringOpenApiSchemaTransformer>();
+                options.AddDocumentTransformer<BearerSecurityDocumentTransformer>();
             });
 
             // =========================================================================
@@ -143,13 +154,32 @@ public class Program
 
             await using var app = builder.Build();
 
-            // Scan and validate [EventName] contracts across loaded module assemblies at startup.
-            var eventRegistry = app.Services.GetRequiredService<IntegrationEventRegistry>();
-            eventRegistry.RegisterFromAssemblies(applicationAssemblies);
+            // Fail-fast check ensuring core security validators are wired in DI before serving requests.
+            using (var startupScope = app.Services.CreateScope())
+            {
+                _ = startupScope.ServiceProvider.GetRequiredService<IUserAccessValidator>();
+                _ = startupScope.ServiceProvider.GetRequiredService<IPermissionChecker>();
+            }
 
-            if (app.Configuration.GetValue<bool>("Database:AutoMigrate"))
+            // Scan and validate [EventName] contracts across loaded application and contract assemblies at startup.
+            var eventAssemblies = orderedModules
+                .SelectMany(m => m.ContractAssemblies)
+                .Concat(applicationAssemblies)
+                .Distinct()
+                .ToArray();
+
+            var eventRegistry = app.Services.GetRequiredService<IntegrationEventRegistry>();
+            eventRegistry.RegisterFromAssemblies(eventAssemblies);
+
+            if (migrateOnly || app.Configuration.GetValue<bool>("Database:AutoMigrate"))
             {
                 await app.Services.GetRequiredService<ModuleMigrator>().MigrateAndSeedAsync();
+            }
+
+            if (migrateOnly)
+            {
+                Log.Information("Database migration and seeding completed (--migrate-only); exiting.");
+                return;
             }
 
             // =========================================================================
@@ -184,6 +214,7 @@ public class Program
             });
 
             app.UseExceptionHandler();
+            app.UseChakraStatusCodePages();
             app.UseRateLimiter();
             app.UseAuthentication();
             app.UseAuthorization();

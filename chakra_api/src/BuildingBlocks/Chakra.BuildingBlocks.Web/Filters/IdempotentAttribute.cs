@@ -5,6 +5,7 @@ namespace Chakra.BuildingBlocks.Web.Filters;
 
 /// <summary>
 /// Action filter attribute guarding MVC controller endpoints against duplicate submissions via <c>X-Idempotency-Key</c>.
+/// Releases the key automatically if the request fails with validation (422) or server/unhandled errors.
 /// </summary>
 [AttributeUsage(AttributeTargets.Method, Inherited = false, AllowMultiple = false)]
 public sealed class IdempotentAttribute : Attribute, IAsyncActionFilter
@@ -23,13 +24,27 @@ public sealed class IdempotentAttribute : Attribute, IAsyncActionFilter
     /// <inheritdoc />
     public async Task OnActionExecutionAsync(ActionExecutingContext context, ActionExecutionDelegate next)
     {
-        var conflictResult = await IdempotentEndpointFilter.TryAcquireAsync(context.HttpContext, _ttl);
+        var (conflictResult, lease) = await IdempotentEndpointFilter.TryAcquireAsync(context.HttpContext, _ttl);
         if (conflictResult is not null)
         {
             context.Result = new ConflictObjectResult(conflictResult);
             return;
         }
 
-        await next();
+        var executed = await next();
+        if (lease is null)
+        {
+            return;
+        }
+
+        var statusCode = (executed.Result as ObjectResult)?.StatusCode
+            ?? (executed.Result as StatusCodeResult)?.StatusCode
+            ?? context.HttpContext.Response.StatusCode;
+
+        if ((executed.Exception is not null && !executed.ExceptionHandled)
+            || IdempotentEndpointFilter.ShouldReleaseOnStatus(statusCode))
+        {
+            await lease.ReleaseAsync();
+        }
     }
 }

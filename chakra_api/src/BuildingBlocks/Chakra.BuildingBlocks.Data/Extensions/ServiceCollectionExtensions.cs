@@ -1,10 +1,10 @@
 using Chakra.BuildingBlocks.Core.Abstractions;
 using Chakra.BuildingBlocks.Data.Dapper;
 using Chakra.BuildingBlocks.Data.Interceptors;
-using Chakra.BuildingBlocks.Data.Locking;
 using Chakra.BuildingBlocks.Data.Migrations;
 using Chakra.BuildingBlocks.Data.Outbox;
 using Chakra.BuildingBlocks.Data.Persistence;
+using Chakra.BuildingBlocks.Data.Providers.PostgreSql;
 using Dapper;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
@@ -58,7 +58,31 @@ public static class ServiceCollectionExtensions
 
     /// <summary>
     /// Registers a module <see cref="ModuleDbContext"/> with standardized PostgreSQL options,
-    /// snake_case naming conventions, and the fixed-order scoped interceptor pipeline.
+    /// snake_case naming conventions, and the fixed-order scoped interceptor pipeline,
+    /// without exposing driver-specific types to module assemblies.
+    /// </summary>
+    /// <typeparam name="TDbContext">Module <see cref="ModuleDbContext"/> type.</typeparam>
+    /// <param name="services">Service collection.</param>
+    /// <param name="configuration">Application configuration.</param>
+    /// <param name="schema">Owned PostgreSQL schema.</param>
+    /// <param name="order">Startup migration order (lower runs first).</param>
+    /// <returns>The updated service collection.</returns>
+    public static IServiceCollection AddModuleDbContext<TDbContext>(
+        this IServiceCollection services,
+        IConfiguration configuration,
+        string schema,
+        int order = 100)
+        where TDbContext : ModuleDbContext
+    {
+        return services.AddPostgresModuleDbContext<TDbContext>(
+            configuration,
+            schema,
+            order,
+            npgsqlOptionsAction: null);
+    }
+
+    /// <summary>
+    /// Registers a module <see cref="ModuleDbContext"/> with optional PostgreSQL-specific Npgsql customization.
     /// Never uses <c>AddDbContextPool</c> because interceptors depend on scoped services.
     /// </summary>
     /// <typeparam name="TDbContext">Module <see cref="ModuleDbContext"/> type.</typeparam>
@@ -68,7 +92,7 @@ public static class ServiceCollectionExtensions
     /// <param name="order">Startup migration order (lower runs first).</param>
     /// <param name="npgsqlOptionsAction">Optional Npgsql builder customization.</param>
     /// <returns>The updated service collection.</returns>
-    public static IServiceCollection AddModuleDbContext<TDbContext>(
+    public static IServiceCollection AddPostgresModuleDbContext<TDbContext>(
         this IServiceCollection services,
         IConfiguration configuration,
         string schema,

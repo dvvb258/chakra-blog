@@ -1,4 +1,5 @@
 using Chakra.BuildingBlocks.Core.Abstractions;
+using Chakra.BuildingBlocks.Data.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
@@ -56,9 +57,31 @@ public sealed class ModuleMigrator
 
         await using var scope = _serviceProvider.CreateAsyncScope();
 
-        foreach (var registration in orderedRegistrations)
+        var resolvedContexts = orderedRegistrations
+            .Select(r => (Registration: r, Context: (DbContext)scope.ServiceProvider.GetRequiredService(r.DbContextType)))
+            .ToList();
+
+        if (resolvedContexts.Count > 0)
         {
-            var dbContext = (DbContext)scope.ServiceProvider.GetRequiredService(registration.DbContextType);
+            var outboxOwners = resolvedContexts
+                .Where(x => x.Context is ModuleDbContext { IsOutboxTableOwner: true })
+                .ToList();
+
+            if (outboxOwners.Count != 1)
+            {
+                throw new InvalidOperationException(
+                    $"Expected exactly 1 ModuleDbContext owning the outbox table, but found {outboxOwners.Count}.");
+            }
+
+            if (!ReferenceEquals(resolvedContexts[0].Context, outboxOwners[0].Context))
+            {
+                throw new InvalidOperationException(
+                    $"Outbox-owning context '{outboxOwners[0].Registration.DbContextType.Name}' must have the lowest migration order so platform.outbox_messages exists before other modules migrate.");
+            }
+        }
+
+        foreach (var (registration, dbContext) in resolvedContexts)
+        {
             _logger.LogInformation(
                 "Applying EF Core migrations for {DbContext} (schema: {Schema}, order: {Order}).",
                 registration.DbContextType.Name,

@@ -1,6 +1,7 @@
 using Chakra.BuildingBlocks.Core.Abstractions;
 using Chakra.BuildingBlocks.Core.Application.Results;
 using Chakra.BuildingBlocks.Core.Exceptions;
+using Chakra.BuildingBlocks.Web.Identity;
 using Microsoft.AspNetCore.Diagnostics;
 using Microsoft.AspNetCore.Http;
 using Microsoft.Extensions.DependencyInjection;
@@ -66,11 +67,20 @@ public sealed class GlobalExceptionHandler : IExceptionHandler
                     cex.ErrorCode,
                     timestamp: utcNow)),
 
+            ConflictException conflictEx => (
+                StatusCodes.Status409Conflict,
+                ApiResult<object?>.Fail(
+                    conflictEx.Message,
+                    StatusCodes.Status409Conflict,
+                    traceId,
+                    conflictEx.ErrorCode,
+                    timestamp: utcNow)),
+
             DomainException dex => (
-                StatusCodes.Status400BadRequest,
+                dex.StatusCode,
                 ApiResult<object?>.Fail(
                     dex.Message,
-                    StatusCodes.Status400BadRequest,
+                    dex.StatusCode,
                     traceId,
                     dex.ErrorCode,
                     timestamp: utcNow)),
@@ -97,7 +107,8 @@ public sealed class GlobalExceptionHandler : IExceptionHandler
             traceId);
 
         var auditLogQueue = httpContext.RequestServices.GetService<IAuditLogQueue>();
-        if (auditLogQueue is not null)
+        if (auditLogQueue is not null
+            && !httpContext.Items.ContainsKey(HttpRequestContext.AuditLogRecordedItemKey))
         {
             var currentUser = httpContext.RequestServices.GetService<ICurrentUser>();
             auditLogQueue.TryEnqueue(new AuditLogEntry(
@@ -109,7 +120,10 @@ public sealed class GlobalExceptionHandler : IExceptionHandler
                 DurationMs: 0,
                 OccurredAt: utcNow,
                 TraceId: traceId,
-                Details: exception.ToString()));
+                Resource: httpContext.Request.Path.Value,
+                IpAddress: httpContext.Connection.RemoteIpAddress?.ToString(),
+                Details: exception.ToString(),
+                ErrorMessage: exception.Message));
         }
 
         var message = _environment.IsDevelopment()

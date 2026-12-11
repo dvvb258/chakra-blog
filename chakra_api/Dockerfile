@@ -15,7 +15,11 @@ COPY ["Directory.Packages.props", "."]
 COPY ["src/Host/Chakra.ApiHost/Chakra.ApiHost.csproj", "src/Host/Chakra.ApiHost/"]
 COPY ["src/BuildingBlocks/Chakra.BuildingBlocks.Core/Chakra.BuildingBlocks.Core.csproj", "src/BuildingBlocks/Chakra.BuildingBlocks.Core/"]
 COPY ["src/BuildingBlocks/Chakra.BuildingBlocks.Data/Chakra.BuildingBlocks.Data.csproj", "src/BuildingBlocks/Chakra.BuildingBlocks.Data/"]
+COPY ["src/BuildingBlocks/Chakra.BuildingBlocks.Infrastructure/Chakra.BuildingBlocks.Infrastructure.csproj", "src/BuildingBlocks/Chakra.BuildingBlocks.Infrastructure/"]
 COPY ["src/BuildingBlocks/Chakra.BuildingBlocks.Web/Chakra.BuildingBlocks.Web.csproj", "src/BuildingBlocks/Chakra.BuildingBlocks.Web/"]
+COPY ["src/Modules/Platform/Chakra.Modules.Platform.Contracts/Chakra.Modules.Platform.Contracts.csproj", "src/Modules/Platform/Chakra.Modules.Platform.Contracts/"]
+COPY ["src/Modules/Platform/Chakra.Modules.Platform/Chakra.Modules.Platform.csproj", "src/Modules/Platform/Chakra.Modules.Platform/"]
+COPY ["src/Modules/Logging/Chakra.Modules.Logging/Chakra.Modules.Logging.csproj", "src/Modules/Logging/Chakra.Modules.Logging/"]
 RUN --mount=type=cache,target=/root/.nuget/packages \
     dotnet restore "./src/Host/Chakra.ApiHost/Chakra.ApiHost.csproj"
 COPY . .

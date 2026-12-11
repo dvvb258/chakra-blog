@@ -1,13 +1,17 @@
+using System.Diagnostics.CodeAnalysis;
 using Chakra.BuildingBlocks.Core.Exceptions;
+using Chakra.BuildingBlocks.Data.Interceptors;
 using Chakra.BuildingBlocks.Data.Outbox;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Infrastructure;
+using Npgsql;
 
 namespace Chakra.BuildingBlocks.Data.Persistence;
 
 /// <summary>
 /// Base EF Core <see cref="DbContext"/> for isolated modular schemas.
 /// Enforces global entity conventions, outbox table mapping without duplicate migrations,
-/// and uniform translation of <see cref="DbUpdateConcurrencyException"/> into <see cref="ConcurrencyException"/>.
+/// and uniform translation of database concurrency/uniqueness exceptions into application exceptions.
 /// </summary>
 public abstract class ModuleDbContext : DbContext
 {
@@ -21,6 +25,8 @@ public abstract class ModuleDbContext : DbContext
     /// Only <c>PlatformDbContext</c> should return <c>true</c>; all other modules exclude it from migrations.
     /// </summary>
     protected virtual bool OwnsOutboxTable => false;
+
+    internal bool IsOutboxTableOwner => OwnsOutboxTable;
 
     /// <summary>
     /// Transactional outbox messages participating in the context's atomic <see cref="DbContext.SaveChangesAsync(CancellationToken)"/> transaction.
@@ -60,7 +66,8 @@ public abstract class ModuleDbContext : DbContext
                 .HasConversion<string>()
                 .HasMaxLength(32);
             builder.Property(x => x.LastError).HasMaxLength(2000);
-            builder.HasIndex(x => new { x.Status, x.NextRetryAt, x.OccurredAt });
+            builder.HasIndex(x => new { x.Status, x.NextRetryAt, x.OccurredAt })
+                .HasFilter("status IN ('Pending', 'Processing')");
         });
 
         modelBuilder.ApplyEntityConventions(Schema);
@@ -73,9 +80,11 @@ public abstract class ModuleDbContext : DbContext
         {
             return base.SaveChanges(acceptAllChangesOnSuccess);
         }
-        catch (DbUpdateConcurrencyException ex)
+        catch (Exception ex)
         {
-            throw new ConcurrencyException(innerException: ex);
+            RollbackStagedOutboxMessages();
+            ThrowMappedPersistenceException(ex);
+            throw;
         }
     }
 
@@ -88,9 +97,70 @@ public abstract class ModuleDbContext : DbContext
         {
             return await base.SaveChangesAsync(acceptAllChangesOnSuccess, cancellationToken);
         }
-        catch (DbUpdateConcurrencyException ex)
+        catch (Exception ex)
         {
-            throw new ConcurrencyException(innerException: ex);
+            RollbackStagedOutboxMessages();
+            ThrowMappedPersistenceException(ex);
+            throw;
         }
+    }
+
+    private void RollbackStagedOutboxMessages()
+    {
+        var interceptors = this.GetService<IDbContextOptions>()
+            .FindExtension<CoreOptionsExtension>()?
+            .Interceptors?
+            .OfType<OutboxSaveChangesInterceptor>();
+
+        if (interceptors is null)
+        {
+            return;
+        }
+
+        foreach (var interceptor in interceptors)
+        {
+            interceptor.RollbackStagedMessages(this);
+        }
+    }
+
+    private static void ThrowMappedPersistenceException(Exception ex)
+    {
+        if (ex is DbUpdateConcurrencyException concurrencyEx)
+        {
+            throw new ConcurrencyException(innerException: concurrencyEx);
+        }
+
+        if (ex is DbUpdateException updateEx && TryTranslatePostgresException(updateEx, out var translated))
+        {
+            throw translated;
+        }
+    }
+
+    private static bool TryTranslatePostgresException(
+        DbUpdateException ex,
+        [NotNullWhen(true)] out Exception? translated)
+    {
+        if (ex.InnerException is PostgresException pgEx)
+        {
+            switch (pgEx.SqlState)
+            {
+                case PostgresErrorCodes.UniqueViolation:
+                    translated = new ConflictException(
+                        "The resource already exists or violates a unique constraint.",
+                        "SYSTEM.CONFLICT",
+                        ex);
+                    return true;
+
+                case PostgresErrorCodes.SerializationFailure:
+                case PostgresErrorCodes.DeadlockDetected:
+                    translated = new ConcurrencyException(
+                        "A database concurrency conflict occurred. Please retry.",
+                        ex);
+                    return true;
+            }
+        }
+
+        translated = null;
+        return false;
     }
 }

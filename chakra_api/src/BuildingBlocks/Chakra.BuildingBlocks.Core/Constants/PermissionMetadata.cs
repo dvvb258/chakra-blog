@@ -11,4 +11,10 @@ public sealed record PermissionMetadata(
     string Code,
     string Name,
     string Module,
-    string? Description = null);
+    string? Description = null)
+{
+    /// <summary>
+    /// Wildcard permission code returned by <see cref="Abstractions.IPermissionChecker"/> for active super administrators.
+    /// </summary>
+    public const string SuperAdminWildcard = "*";
+}

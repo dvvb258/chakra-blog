@@ -1,7 +1,8 @@
 namespace Chakra.BuildingBlocks.Core.Abstractions;
 
 /// <summary>
-/// Multi-level cache abstraction supporting L1 in-memory and optional L2 distributed backing stores.
+/// Multi-level cache abstraction supporting L1 in-memory and optional L2 distributed backing stores
+/// with null-value caching and atomic compare-and-set semantics.
 /// </summary>
 public interface ICacheService
 {
@@ -16,6 +17,7 @@ public interface ICacheService
 
     /// <summary>
     /// Retrieves a cached item or executes <paramref name="factory"/> with stampede protection on cache miss.
+    /// Caches <c>null</c> results produced by <paramref name="factory"/> to prevent cache penetration.
     /// </summary>
     /// <typeparam name="T">Cached value type.</typeparam>
     /// <param name="key">Cache key.</param>
@@ -38,6 +40,21 @@ public interface ICacheService
     /// <param name="expiration">Optional expiration duration.</param>
     /// <param name="cancellationToken">Cancellation token.</param>
     Task SetAsync<T>(
+        string key,
+        T value,
+        TimeSpan? expiration = null,
+        CancellationToken cancellationToken = default);
+
+    /// <summary>
+    /// Atomically stores a value only if the key does not already exist.
+    /// </summary>
+    /// <typeparam name="T">Value type.</typeparam>
+    /// <param name="key">Cache key.</param>
+    /// <param name="value">Value to store.</param>
+    /// <param name="expiration">Optional expiration duration.</param>
+    /// <param name="cancellationToken">Cancellation token.</param>
+    /// <returns><c>true</c> if the key was absent and set; <c>false</c> if the key already existed.</returns>
+    Task<bool> TrySetAsync<T>(
         string key,
         T value,
         TimeSpan? expiration = null,

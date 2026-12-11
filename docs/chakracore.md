@@ -1,73 +1,103 @@
-# ChakraCore 现代化开源管理底座架构设计（.NET 10 落地蓝图 v1.2 定稿）
+# ChakraCore 现代化模块化单体架构设计与演进蓝图
 
-> **设计目标**：小而优雅、零循环引用、开源协议纯净（MIT/Apache-2.0）、务实 DDD、多副本安全、开箱即用。
->
-> **核心技术栈**：`.NET 10` · `Modular Monolith（模块化单体）` · `Vertical Slice + 轻量 CQRS（MediatR 12.5.0 + EF Core Code First 写 + Dapper 读）` · `PostgreSQL（多 Schema 隔离）` · `FusionCache / HybridCache（L1 + 可选 Redis L2）` · `自研轻量 Transactional Outbox`。
+> 本规范为仓库唯一权威架构文档（SSOT），与根目录 `AGENTS.md` 保持完全一致：
+> - 所有源码、XML 文档注释、测试注释及配置文件注释均须使用**英文**；
+> - 构建必须满足 `TreatWarningsAsErrors=true`、`EnforceCodeStyleInBuild=true` 与 `StyleCop.Analyzers` 零警告；
+> - 严禁升级 `MediatR (>= 13.0)` 或 `FluentAssertions (>= 8.0)`。
 
-## 1. 核心设计原则（重构纠偏与合规基线）
+---
 
-1. **内核纯净**：`BuildingBlocks.Core` 严禁引用 `Microsoft.AspNetCore.*` 与 `EF Core`，确保领域模型与 Web 框架彻底解耦。
-2. **开源协议纯净（MIT 友好）**：
-   * **CQRS 中介者**：严格锁定 **`MediatR 12.5.0`**（最后一个 Apache-2.0 免费开源版本），避免 v13+ 商业许可风险。
-   * **测试断言库**：使用 **`Shouldly`**（MIT）或锁定 `FluentAssertions 7.x`。
-   * **依赖更新防护**：在 `.github/dependabot.yml` 中配置 `ignore` 规则，屏蔽 `MediatR >= 13.0` 等商业主版本自动升级 PR。
-3. **多 Schema 物理隔离**：每个模块独占一个 PostgreSQL Schema（`platform`、`identity`、`logging`、`<biz>`），严禁跨 Schema 随意 Join。
-4. **单一事实来源（Code First）**：采用 **EF Core Code First Migrations** 管理表结构，杜绝 C# 实体与手写 SQL 脚本不同步的问题。
-5. **可靠异步事件（自研轻量 Outbox）**：区分进程内领域事件（`IDomainEvent`）与跨模块集成事件（`IIntegrationEvent`）；集成事件在 `SaveChangesAsync` 同事务内写入 `platform.outbox_messages`，提交后通过 `Channel<bool>` 唤醒后台线程，采用**短事务租约抢占（`SKIP LOCKED`）**异步可靠投递。
-6. **全链路 UTC + `TimeProvider`**：后端统一使用 .NET 原生 `TimeProvider` 获取 UTC 时间（便于单元测试 Mock），API 统一输出 ISO-8601 UTC 字符串，前端负责本地时区转换。
-7. **错误码国际化契约**：所有错误（含 401/403/404/422/429/500）全链路统一返回 `ApiResult<T>`（携带 `ErrorCode` 如 `IDENTITY.USER_DISABLED` + 英文 `Message`），前端按 `ErrorCode` 映射多语言。
+## 1. 整体定位与核心设计原则
 
-## 2. 解决方案结构与模块放置
+- **定位**：**PostgreSQL-First** 的 `.NET 10` 模块化单体（Modular Monolith）开源管理后台底座，兼具平滑演进为微服务的边界能力。
+- **核心策略**：
+  - `BuildingBlocks`：纯技术底座，零业务语义，严禁引用任何 `Modules.*`。
+  - `Core Modules`：`Platform`（不可移除基础设施模块）+ `Logging` + `Identity` 组成开箱即用的极简管理内核，不夹杂任何行业业务字段。
+  - `Business Modules`：业务模块按统一契约插拔扩展，通过 `IPermissionDefinitionProvider`、`IMenuSeedProvider`、`IDataSeeder` 自动向内核注册，无需修改内核（`BuildingBlocks` 及核心三模块）源码。
 
-采用 **`BuildingBlocks`（底座内核） + `Modules`（核心/业务模块） + `Host`（唯一启动项）** 三段式结构，配合 `.slnx` 与 `Directory.Packages.props` 集中管理依赖。
+### 七大工程铁律
+
+1. **内核纯净**：`BuildingBlocks.Core` 对 `Microsoft.AspNetCore.*`、`Microsoft.EntityFrameworkCore.*`、`Npgsql`、`Dapper` 及任何模块实现保持**零引用**，确保领域模型与 Web/ORM 框架彻底解耦。
+2. **开源协议纯净（MIT / Apache-2.0 友好）**：
+   - **CQRS 中介者**：严格锁定 **`MediatR 12.5.0`**（Apache-2.0），规避 v13+ 商业许可风险。
+   - **测试断言库**：锁定 **`FluentAssertions 7.x`**（Apache-2.0）或使用 **`Shouldly`**（MIT）。
+   - **依赖防护**：建议在 `.github/dependabot.yml` 中配置 `ignore` 规则，屏蔽 `MediatR >= 13.0` 等商业主版本自动升级 PR。
+3. **多 Schema 物理隔离**：每个模块独占一个 PostgreSQL Schema（`platform`、`logging`、`identity`、`<biz>`），严禁跨 Schema 随意 Join 或外键关联。
+4. **单一事实来源（Code First）**：采用 **EF Core Code First Migrations** 管理表结构，每个模块维护独立的迁移历史表（`<schema>.__ef_migrations_history`），杜绝 C# 实体与手写 SQL 不同步。
+5. **可靠异步事件（自研轻量 Outbox）**：区分进程内领域事件（`IDomainEvent`）与跨模块集成事件（`IIntegrationEvent`）；集成事件在 `SaveChangesAsync` 同事务内写入 `platform.outbox_messages`，提交后通过 `Channel<bool>` 唤醒后台线程，采用**短事务租约抢占（`FOR UPDATE SKIP LOCKED`）**异步可靠投递。
+6. **全链路 UTC + `TimeProvider`**：后端统一注入 .NET 原生 `TimeProvider` 获取 UTC 时间（禁止直接调用 `DateTime.Now` / `DateTime.UtcNow`），API 统一输出 ISO-8601 UTC 字符串，前端负责本地时区转换。
+7. **错误码国际化契约**：所有响应与错误（目标覆盖 400/401/403/404/409/422/429/500）全链路统一返回 `ApiResult<T>`（携带机器可读 `ErrorCode` 如 `IDENTITY.USER_DISABLED` + 英文 `Message` + `TraceId`），前端按 `ErrorCode` 做多语言映射。
+
+---
+
+## 2. 解决方案结构与模块拓扑
+
+采用 **`BuildingBlocks`（底座内核） + `Modules`（核心/业务模块） + `Host`（唯一组合根）** 三段式结构，配合 `.slnx` 与 `Directory.Packages.props` 集中管理依赖。
 
 ```text
-ChakraCore.slnx
-├── Directory.Build.props                    # 统一开启 Nullable、ImplicitUsings、严格告警
-├── Directory.Packages.props                 # 集中 NuGet 版本管理（锁定 MediatR 12.5.0）
-├── docker-compose.yml                       # 一键本地环境（默认 PG；profiles 可选 Redis / Seq）
-├── src/
-│   ├── BuildingBlocks/                      # 【底座内核】与业务无关，严禁引用任何 Module
-│   │   ├── Chakra.BuildingBlocks.Core/      # 纯 C#（仅依赖 MediatR 12.5.0 / FluentValidation / 零 Web/ORM 依赖）：
-│   │   │                                    #   Domain: Entity, AuditableEntity, IAggregateRoot, IDomainEvent, SnowflakeId
-│   │   │                                    #   Events: IIntegrationEvent, EventNameAttribute
-│   │   │                                    #   Application: Result<T>, ApiResult<T>, PagedResult<T>, ICommand/IQuery,
-│   │   │                                    #                ValidationBehavior, AuditLogBehavior
-│   │   │                                    #   Abstractions: ICurrentUser, ICacheService, IStorageService, IAuditLogQueue,
-│   │   │                                    #                 IDistributedLock, IChakraModule, IDataSeeder,
-│   │   │                                    #                 IPermissionDefinitionProvider, IMenuSeedProvider
-│   │   │                                    #   Exceptions: DomainException, ConcurrencyException, ValidationException
-│   │   ├── Chakra.BuildingBlocks.Data/      # 数据底座：
-│   │   │                                    #   ModuleDbContext 基类, AddModuleDbContext 扩展, OutboxMessage 实体
-│   │   │                                    #   拦截器(DomainEvent / AuditableEntity / OutboxSaveChanges)
-│   │   │                                    #   ModelBuilderExtensions (SnakeCase / 软删除 / 乐观锁 / 雪花ID)
-│   │   │                                    #   IDbConnectionFactory (Dapper), ModuleMigrator & PgDistributedLock
-│   │   └── Chakra.BuildingBlocks.Web/       # Web 适配层：
-│   │                                        #   IWebChakraModule, BaseApiController, CurrentUser
-│   │                                        #   GlobalExceptionHandler (IExceptionHandler), TraceContextMiddleware
-│   │                                        #   SecurityHeadersMiddleware, IdempotentEndpointFilter
-│   │                                        #   PermissionPolicyProvider/Handler, LongToStringJsonConverter
-│   │
-│   ├── Modules/                             # 【核心底座模块】单模块单项目，按需暴露 .Contracts
-│   │   ├── Platform/                        # Schema: platform
-│   │   │   ├── Chakra.Modules.Platform.Contracts/  # IConfigReader 等只读契约
-│   │   │   └── Chakra.Modules.Platform/            # Outbox表迁移与Processor, 缓存实现, sys_configs, sys_dicts, 文件存储
-│   │   ├── Identity/                        # Schema: identity
-│   │   │   ├── Chakra.Modules.Identity.Contracts/  # IUserLookup 只读接口 / 集成事件 (UserDisabledIntegrationEvent)
-│   │   │   └── Chakra.Modules.Identity/            # 用户, 角色, 菜单树, JWT/RefreshToken轮转, 会话治理
-│   │   └── Logging/                         # Schema: logging
-│   │       └── Chakra.Modules.Logging/             # 有界 Channel 审计队列, 批量写库, 定时清理, 日志查询
-│   │
-│   └── Host/
-│       └── Chakra.ApiHost/                  # 【唯一启动项】只做装配：DI 注册、中间件编排、配置校验、OpenAPI/Scalar、健康检查
-│
-└── tests/
-    ├── Chakra.Tests.Architecture/           # NetArchTest 架构守卫（CI 必跑）
-    ├── Chakra.Tests.Unit/                   # 领域模型、管道、工具类单测
-    └── Chakra.Tests.Integration/            # 基于 Testcontainers (PostgreSQL) 的端到端集成测试
+chakra-blog/
+├── AGENTS.md                                      # 仓库级工程/注释/合规红线
+├── docker-compose.yml                             # 一键本地环境（默认 PostgreSQL 17；--profile full 可选 Redis / Seq）
+├── docs/
+│   └── chakracore.md                              # 本文档（唯一权威架构蓝图 & 演进清单）
+└── chakra_api/
+    ├── ChakraCore.slnx
+    ├── Directory.Build.props                      # 统一开启 TreatWarningsAsErrors、EnforceCodeStyleInBuild、StyleCop
+    ├── Directory.Packages.props                   # 集中 NuGet 版本管理（锁定 MediatR 12.5.0 / FluentAssertions 7.2.0）
+    ├── Dockerfile
+    ├── src/
+    │   ├── BuildingBlocks/                        # 【底座内核】零业务语义，严禁引用任何 Module
+    │   │   ├── Chakra.BuildingBlocks.Core/        # 纯 C#（仅 MediatR 12.5.0 / FluentValidation / Yitter.IdGenerator）：
+    │   │   │                                      #   Abstractions: IChakraModule, ICurrentUser, IRequestContext, ICacheService,
+    │   │   │                                      #                 IStorageService, IAuditLogQueue, IDistributedLock, IDataSeeder,
+    │   │   │                                      #                 IPermissionChecker, IUserAccessValidator,
+    │   │   │                                      #                 IPermissionDefinitionProvider, IMenuSeedProvider
+    │   │   │                                      #   Domain: Entity, AuditableEntity, IAggregateRoot, IDomainEvent, SnowflakeIdGenerator
+    │   │   │                                      #   Events: IIntegrationEvent, EventNameAttribute
+    │   │   │                                      #   Application: ICommand/IQuery, Result<T>, ApiResult<T>, PagedResult<T>,
+    │   │   │                                      #                ValidationBehavior, AuditLogBehavior, [AuditLog], [SkipAuditLog]
+    │   │   │                                      #   Common & Exceptions: UrlSafety, ConfigurationSecrets, Domain/Concurrency/ValidationException
+    │   │   ├── Chakra.BuildingBlocks.Data/        # 数据底座：
+    │   │   │                                      #   ModuleDbContext, AddModuleDbContext / AddPostgresModuleDbContext
+    │   │   │                                      #   Interceptors: DomainEvent / AuditableEntity / OutboxSaveChanges
+    │   │   │                                      #   Outbox: OutboxMessage, OutboxStatus, IntegrationEventRegistry, OutboxWakeupChannel
+    │   │   │                                      #   Migrations: ModuleMigrator, ModuleDbContextRegistration
+    │   │   │                                      #   Dapper & PG Provider: IDbConnectionFactory, Providers/PostgreSql/{NpgsqlConnectionFactory, PgDistributedLock}
+    │   │   ├── Chakra.BuildingBlocks.Infrastructure/  # 默认基础设施实现：
+    │   │   │                                      #   Caching: MemoryCacheService / L1+L2 RedisCacheService（支持空值缓存、Pub/Sub失效背板与原子 TrySetAsync）
+    │   │   │                                      #   Storage: LocalFileStorageService
+    │   │   └── Chakra.BuildingBlocks.Web/         # Web 适配层：
+    │   │                                          #   IWebChakraModule, BaseApiController, CurrentUser, HttpRequestContext
+    │   │                                          #   Authorization: RequirePermissionAttribute, PermissionPolicyProvider/Handler
+    │   │                                          #   Filters & Middleware: IdempotentAttribute/Filter, GlobalExceptionHandler,
+    │   │                                          #                         UseChakraStatusCodePages, TraceContextMiddleware, SecurityHeadersMiddleware, ForwardedHeadersSetup
+    │   │                                          #   OpenAPI: BearerSecurityDocumentTransformer（53位短雪花原生数字无需 LongToString 转换）
+    │   │
+    │   ├── Modules/                               # 【核心与业务模块】单模块 1 实现项目 + 按需 1 .Contracts 项目
+    │   │   ├── Platform/                          # [Order = 10, Schema = platform] 不可移除的基础底座模块
+    │   │   │   ├── Chakra.Modules.Platform.Contracts/ # IConfigReader, SystemConfigDto, SystemConfigUpdatedIntegrationEvent
+    │   │   │   └── Chakra.Modules.Platform/           # OwnsOutboxTable=true, OutboxProcessorHostedService, system_configs CRUD
+    │   │   ├── Logging/                           # [Order = 20, Schema = logging] 纯消费型模块（无 .Contracts）
+    │   │   │   └── Chakra.Modules.Logging/            # ChannelAuditLogQueue, AuditLogWriter/Cleanup HostedService, 审计查询
+    │   │   ├── Identity/                          # [Order = 30, Schema = identity] 【Phase 2 待落地】
+    │   │   │   ├── Chakra.Modules.Identity.Contracts/ # UserCreated/Deleted/Disabled 事件, IUserLookupService
+    │   │   │   └── Chakra.Modules.Identity/           # JWT/RefreshToken 轮转, RBAC 用户/角色/菜单/权限, IPermissionChecker, IUserAccessValidator
+    │   │   └── <Business>/                        # [Order >= 100, Schema = <business>] 可插拔业务模块
+    │   │       ├── Chakra.Modules.<Business>.Contracts/
+    │   │       └── Chakra.Modules.<Business>/
+    │   │
+    │   └── Host/
+    │       └── Chakra.ApiHost/                    # 【唯一组合根】模块装配、Options Fail-Fast、中间件编排、OpenAPI/Scalar、健康检查
+    │
+    └── tests/
+        ├── Chakra.Tests.Architecture/             # NetArchTest 架构红线守卫（CI 必跑）
+        ├── Chakra.Tests.Unit/                     # 底座核心、管道、安全工具单测（EF InMemory）
+        └── Chakra.Tests.Integration/              # 【Phase 3 待新增】WebApplicationFactory + Testcontainers(PostgreSQL)
 ```
 
-## 3. 引用关系铁律与跨模块通信规范
+---
+
+## 3. 引用关系铁律与自动化架构守卫
 
 ```text
                         ┌──────────────────────┐
@@ -77,293 +107,311 @@ ChakraCore.slnx
           ┌────────────────────────┼────────────────────────┐
           ▼                        ▼                        ▼
 ┌───────────────────┐    ┌───────────────────┐    ┌───────────────────┐
-│ Modules.Platform  │    │ Modules.Identity  │    │  Modules.Logging  │
+│ Modules.Platform  │    │  Modules.Logging  │    │ Modules.Identity  │
 └─────────┬─────────┘    └─────────┬─────────┘    └─────────┬─────────┘
           │                        │                        │
           │  【严禁模块实现层直接互引】跨模块协作仅允许两种合法通道：
-          │  1. 异步联动：通过 Outbox 发布对方的 *.Contracts 集成事件 (IIntegrationEvent)
-          │  2. 同步只读：引用对方极薄的 *.Contracts（仅放只读查询接口如 IUserLookup 与 DTO）
+          │  1. 异步联动：通过 Outbox 发布/订阅 *.Contracts 集成事件 (IIntegrationEvent)
+          │  2. 同步只读：引用对方极薄的 *.Contracts（仅接口/DTO/事件/枚举）
           ▼                        ▼                        ▼
-┌─────────────────────────────────────────────────────────────────────┐
-│                       Chakra.BuildingBlocks                         │
-│            Web  ────────►  Data  ────────►  Core (零 Web/ORM 依赖)   │
-└─────────────────────────────────────────────────────────────────────┘
+┌───────────────────────────────────────────────────────────────────────────┐
+│                           Chakra.BuildingBlocks                           │
+│   Web ──► Core ◄── Data   |   Infrastructure ──► Core（彼此零横向互引）    │
+└───────────────────────────────────────────────────────────────────────────┘
 ```
 
-### 自动化架构守卫（`Chakra.Tests.Architecture`）
+### 自动化架构守卫（`Chakra.Tests.Architecture/ArchitectureGuardTests.cs`）
 
-1. `BuildingBlocks.Core` 对 `Microsoft.AspNetCore.*`、`Microsoft.EntityFrameworkCore.*`、`Modules.*` **零引用**。
-2. `Modules.*` 之间 **零直接引用**（仅允许引用 `*.Contracts`）。
-3. `*.Contracts` 项目仅允许包含接口、DTO、枚举和 `IIntegrationEvent`，禁止包含任何实现类或依赖 EF Core。
-4. 模块内 `Domain` 命名空间 **禁止引用** `Infrastructure` 和 `EF Core`。
-5. **接口防裸奔**：所有 Controller Action / Endpoint 必须显式标注 `[RequirePermission(...)]`、`[Authorize]` 或 `[AllowAnonymous]`。
+已落地的守卫规则：
+1. `BuildingBlocks.Core` 对 `Microsoft.AspNetCore`、`Microsoft.EntityFrameworkCore`、`Npgsql`、`Dapper`、`StackExchange.Redis`、`Data`、`Infrastructure`、`Web`、`Modules.*` **零引用**。
+2. `BuildingBlocks.Data`、`BuildingBlocks.Infrastructure`、`BuildingBlocks.Web` 彼此间严格单向只依赖 `Core`，**互不引用**，且不引用 `Modules.*`。
+3. `Controllers`（Web/Host/Modules）禁止直接引用 `EF Core`、`Dapper`、`Npgsql` 或 `BuildingBlocks.Data`，必须通过 `MediatR` 派发。
+4. 所有非抽象 `DbContext` 必须继承自 `ModuleDbContext`。
+5. 模块内 `.Domain` 命名空间必须保持纯 C#（禁止 `EF Core`、`Dapper`、`Npgsql`、`AspNetCore`、`Data`、`Web`、`Infrastructure`）。
+6. 模块内 `.Application` 禁止引用 `Microsoft.AspNetCore`、`Npgsql` 及本模块 `.Controllers`；`.Controllers` 禁止引用 `Npgsql` 与 `Dapper`。
+7. `Modules.*` 实现程序集之间 **零直接引用**（仅允许引用对方 `*.Contracts`）。
+8. `*.Contracts` 禁止引用 ORM/Web/Data/Infrastructure，且禁止声明 `Entity`、`DbContext` 或 `IChakraModule`。
+9. 所有 `IIntegrationEvent` 实现类必须标注 `[EventName("...")]`。
+10. **接口防裸奔**：所有 Controller Action 或所在 Controller 必须显式标注 `[RequirePermission(...)]`、`[Authorize]` 或 `[AllowAnonymous]`。
 
-## 4. 核心契约设计（Phase 0 落地标准）
+> 注：关于“强化 `*.Contracts` 纯洁性、要求集成事件必须位于 `*.Contracts`、以及校验所有模块均被 `ApiHost` 挂载”等增强守卫，见第 10 节待修改清单。
+
+---
+
+## 4. 核心契约设计
 
 ### 4.1 模块注册契约（`IChakraModule` 与 `IWebChakraModule` 拆分）
 
 为守住 `BuildingBlocks.Core` 对 `Microsoft.AspNetCore.*` 零引用的铁律，模块契约按宿主无关 / Web 适配拆分为两层：
 
 ```csharp
-// 1. 位于 Chakra.BuildingBlocks.Core（纯宿主无关，可用于后台 Worker、CLI 或无 Web 集成测试）
+// 1. 位于 Chakra.BuildingBlocks.Core（宿主无关，可用于 Worker、CLI 或无 Web 测试）
 public interface IChakraModule
 {
-    string Name { get; }                          // 如 "Identity"
-    string Schema { get; }                        // 如 "identity"
-    int Order => 100;                             // 控制启动与迁移顺序（Platform=10, Identity=20, Logging=30）
+    string Name { get; }
+    string Schema { get; }
+    int Order => 100;                                                  // Platform=10, Logging=20, Identity=30, Business>=100
     IEnumerable<Assembly> ApplicationAssemblies => [GetType().Assembly]; // MediatR / FluentValidation 扫描
+    IEnumerable<Assembly> ContractAssemblies => [];                    // *.Contracts 集成事件契约扫描
 
     void ConfigureServices(IServiceCollection services, IConfiguration configuration);
 }
 
-// 2. 位于 Chakra.BuildingBlocks.Web（供包含 HTTP 端点的业务模块实现）
+// 2. 位于 Chakra.BuildingBlocks.Web（供包含 HTTP 端点的模块实现）
 public interface IWebChakraModule : IChakraModule
 {
-    Assembly? ControllerAssembly => GetType().Assembly;                  // MVC ApplicationPart 扫描
+    Assembly? ControllerAssembly => GetType().Assembly;                // MVC ApplicationPart 扫描
 
-    void ConfigureApp(IApplicationBuilder app) { }                       // 可选：模块专属中间件/静态文件
-    void MapEndpoints(IEndpointRouteBuilder endpoints) { }               // 可选：Minimal API 端点挂载
+    void ConfigureApp(IApplicationBuilder app) { }                     // 可选：模块专属中间件
+    void MapEndpoints(IEndpointRouteBuilder endpoints) { }             // 可选：Minimal API 端点挂载
 }
 ```
 
-* `Chakra.ApiHost` 启动装配时，按 `Order` 顺序对所有模块执行 `ConfigureServices`，再通过 `if (module is IWebChakraModule webModule)` 挂载 `ControllerAssembly`、调用 `ConfigureApp` 与 `MapEndpoints`。
+`Chakra.ApiHost` 启动装配时，按 `Order` 顺序对所有模块执行 `ConfigureServices`，挂载 `ControllerAssembly`，收集 `ApplicationAssemblies` 注册 MediatR / FluentValidation，合并 `ContractAssemblies + ApplicationAssemblies` 扫描注册 `IntegrationEventRegistry`，并在 HTTP 管道中执行 `ConfigureApp` 与 `MapEndpoints`。
 
 ### 4.2 领域基类分层（`Entity` vs `AuditableEntity`）
 
-为避免日志表、Outbox 表、多对多中间表背负多余的审计字段，领域基类拆为两层。**严禁在属性初始化器中直接调用 `SnowflakeIdGenerator.NextId()`**，防止 EF Core 反序列化查询结果时白白消耗雪花 ID 或在未初始化的单元测试中抛异常。
+为避免日志表、Outbox 表、中间表背负多余审计字段，领域基类拆为两层。**严禁在属性初始化器中直接调用 `SnowflakeIdGenerator.NextId()`**，保持默认 `Id = 0` 供 ORM 物化；新建实体由工厂方法赋值，或由 `AuditableEntityInterceptor` 在 `Added && Id == 0` 时兜底补齐。
 
-```csharp
-// 1. 轻量基类：仅含雪花 ID 与事件集合（适合 Outbox、日志、中间表）
-public abstract class Entity
-{
-    private readonly List<IDomainEvent> _domainEvents = [];
-    private readonly List<IIntegrationEvent> _integrationEvents = [];
-
-    // 保留无参构造供 ORM 物化（默认 Id = 0）；新建实体由工厂方法赋值，拦截器在 Added && Id == 0 时兜底补齐
-    public long Id { get; protected set; }
-
-    public IReadOnlyCollection<IDomainEvent> DomainEvents => _domainEvents.AsReadOnly();
-    public IReadOnlyCollection<IIntegrationEvent> IntegrationEvents => _integrationEvents.AsReadOnly();
-
-    protected void AddDomainEvent(IDomainEvent domainEvent) => _domainEvents.Add(domainEvent);
-    protected void AddIntegrationEvent(IIntegrationEvent integrationEvent) => _integrationEvents.Add(integrationEvent);
-
-    public void ClearEvents()
-    {
-        _domainEvents.Clear();
-        _integrationEvents.Clear();
-    }
-}
-
-// 2. 完整审计基类：适合业务主表（用户、角色、配置等），由拦截器自动填充
-public abstract class AuditableEntity : Entity
-{
-    public DateTimeOffset CreatedAt { get; internal set; }
-    public long? CreatedBy { get; internal set; }
-    public DateTimeOffset UpdatedAt { get; internal set; }
-    public long? UpdatedBy { get; internal set; }
-
-    public bool IsDeleted { get; protected set; }
-    public DateTimeOffset? DeletedAt { get; internal set; }
-    public long? DeletedBy { get; internal set; }
-
-    public int Version { get; internal set; } // 乐观并发控制令牌
-
-    public void SoftDelete() => IsDeleted = true;
-}
-```
+- **`Entity`**：含 `Id`（`long`）、`_domainEvents`（`IDomainEvent`）与 `_integrationEvents`（`IIntegrationEvent`）缓冲集合及清理方法。
+- **`AuditableEntity : Entity`**：补充 `CreatedAt`、`CreatedBy`、`UpdatedAt`、`UpdatedBy`、`IsDeleted`（列名 `is_del`）、`DeletedAt`、`DeletedBy`、`Version`（乐观并发令牌），以及 `SoftDelete()` / `Restore()` 方法。
 
 ### 4.3 `Result<T>` 与 `IExceptionHandler` 双轨边界铁律
 
-为避免代码风格分裂，明确划清**预期业务失败**与**异常兜底**的红线（废弃原骨架中的 `NotFoundException` 与常规 `BusinessException`）：
+明确划清**预期业务失败**与**异常兜底**的红线：
 
-* **轨道一：`Result<T>`（所有预期内的业务流）**
-  * 适用场景：记录不存在、状态不允许操作、数据唯一性冲突、业务级权限不足等。
-  * 应用层 Handler 一律返回 `Result<T>`（包含 `IsSuccess`、`Value`、`ErrorCode`、`ErrorMessage`、`ErrorType`）。
-  * Controller 通过 `BaseApiController.FromResult(Result<T>)` 统一转换为对应的 HTTP 404/409/403/400 + `ApiResult<T>`。
-* **轨道二：`IExceptionHandler`（仅兜底横切与非预期硬错误）**
-  * `ValidationException` → HTTP 422（由 `ValidationBehavior` 统一抛出，不侵入 Handler）
-  * `ConcurrencyException` → HTTP 409（由 `ModuleDbContext` 捕获 `DbUpdateConcurrencyException` 转换）
-  * `DomainException` → HTTP 400（聚合根不变量被非法绕过的程序级硬错误，透传 `ErrorCode`）
-  * 其他未处理异常 → HTTP 500（生产环境隐藏堆栈，异步入队 `logging.exception_logs`）。
+- **轨道一：`Result` / `Result<T>`（所有预期内业务失败）**
+  - 适用场景：记录不存在、状态不允许、业务唯一性冲突、业务级无权、无效凭证等。
+  - Application Handler 返回 `Result` / `Result<T>`，Controller 通过 `BaseApiController.FromResult(...)` 映射为 HTTP 400 / 401 / 403 / 404 / 409 / 422 + `ApiResult<T>`。
+- **轨道二：`IExceptionHandler`（仅兜底横切与非预期硬错误）**
+  - `ValidationException` → HTTP 422（由 `ValidationBehavior` 统一抛出，携带字段错误字典）
+  - `ConcurrencyException` → HTTP 409（由 `ModuleDbContext` 捕获 `DbUpdateConcurrencyException` 转换）
+  - `DomainException` → HTTP 400（聚合根不变量被非法绕过等硬错误，透传 `ErrorCode`）
+  - 其他未处理异常 → HTTP 500（生产环境隐藏异常细节，异步入队 `logging.audit_logs`）。
 
-## 5. 模块内部规范：务实 DDD + 垂直切片
+---
 
-每个模块内部不拆多项目，仅用文件夹做逻辑分层，用 `Features/` 做垂直切片：
+## 5. 单个模块内部代码放置规范（四层文件夹 + 单文件切片）
+
+每个模块保持 **1 个实现项目 + 按需 1 个 `.Contracts` 项目**（纯消费型模块如 `Logging` 可省略 `.Contracts`）。实现项目内部使用**经典四层目录 + 单文件垂直切片**（不拆多余 `Repositories/`、`IUnitOfWork`、`Service` 接口或 AutoMapper）：
 
 ```text
-Chakra.Modules.Identity/
-├── Domain/                                  # 【领域层】聚合根、实体、值对象、领域事件（纯 C#）
-│   └── Users/
-│       ├── User.cs                          # 继承 AuditableEntity；静态工厂 Create() 赋值雪花ID；Disable() 产生集成事件
-│       └── Events/UserDisabledDomainEvent.cs
-├── Features/                                # 【应用层 - 垂直切片】一个用例一个目录，高内聚
-│   ├── Auth/Login/
-│   │   ├── LoginCommand.cs                  # Command + Validator + Handler
-│   │   └── LoginResponse.cs
-│   └── Users/
-│       ├── DisableUser/                     # 写操作：注入 IdentityDbContext (EF Core)
-│       └── GetUserPagedList/                # 读操作：注入 IIdentityDbConnectionFactory (Dapper)
-├── Infrastructure/                          # 【基础设施层】
+Chakra.Modules.<Name>/
+├── Controllers/                     # 继承 BaseApiController，仅路由、权限标记、ISender.Send + FromResult(...)
+│                                    # HTTP 请求体 DTO（如 *Body / *Request）应置于此处
+├── Application/                     # CQRS 单文件切片（按业务子域分文件夹，禁止依赖 AspNetCore / Controllers / Npgsql）
+│   └── <SubDomain>/
+│       └── <UseCase>.cs             # 1 用例 1 文件：Command/Query + Validator + Handler（写用 DbContext；复杂读用 IDbConnectionFactory + Dapper）
+├── Domain/                          # 聚合根、实体、值对象、领域事件、本模块权限常量（纯 C#）
+│   ├── Entities/
+│   ├── Events/
+│   └── Constants/
+├── Infrastructure/
 │   ├── Persistence/
-│   │   ├── IdentityDbContext.cs             # 继承 ModuleDbContext
-│   │   ├── Configurations/                  # IEntityTypeConfiguration<T>
-│   │   └── Migrations/                      # EF Core 自动生成的迁移文件
-│   ├── Seeding/IdentityDataSeeder.cs        # 实现 IDataSeeder & IMenuSeedProvider
-│   └── Services/                            # JwtTokenService, UserAccessValidator, UserLookupService (实现 Contracts)
-├── Controllers/                             # 【接口层】极薄，只做路由、权限标记、MediatR.Send 与 FromResult
-├── IdentityModule.cs                        # 实现 IWebChakraModule
-└── IdentityPermissions.cs                   # 权限常量（如 "identity:user:disable"）
+│   │   ├── <Name>DbContext.cs       # 继承 ModuleDbContext，固定 Schema
+│   │   ├── Configurations/          # IEntityTypeConfiguration<T>（含 WHERE is_del = false 局部唯一索引）
+│   │   └── Migrations/              # EF Core Code First 迁移文件
+│   ├── BackgroundJobs/              # 模块专属 BackgroundService
+│   ├── Seeding/                     # IPermissionDefinitionProvider / IMenuSeedProvider / IDataSeeder
+│   └── Services/                    # *.Contracts 接口实现（如 ConfigReaderService）
+└── <Name>Module.cs                  # 实现 IWebChakraModule
 ```
 
-## 6. 数据访问与 EF Core Code First 规范
+### 强约束细则（写代码时逐条核对）
 
-### 6.1 多 Schema 的 EF Core Code First 配置
+1. **ID 与时间**：实体无参构造保持 `Id = 0`，工厂方法或 `AuditableEntityInterceptor` 生成雪花 ID；时间统一注入 `TimeProvider` 使用 `DateTimeOffset`（UTC）。
+2. **Dapper 与局部唯一索引规范**：
+   - 简单单表操作直接在 Handler 中使用 `<Name>DbContext`（只读加 `.AsNoTracking()`）；复杂多表统计/分页直接在 Handler 中注入 `IDbConnectionFactory` 写 Dapper SQL，**必须带显式 Schema 前缀**（如 `FROM logging.audit_logs`）且过滤 `WHERE is_del = false`（若表有软删）。
+   - 所有软删除表的业务唯一约束**必须**配置 PostgreSQL 局部唯一索引（`.HasFilter("is_del = false")`），避免软删后无法复用同名键。
+3. **集成事件**：所有实现 `IIntegrationEvent` 的类型应放在 `*.Contracts` 中，必须标注 `[EventName("<module>.<event_name>.v1")]`，并由模块的 `ContractAssemblies` 暴露给宿主扫描注册。
+4. **接口鉴权**：每个 Action 或 Controller 必须显式标注 `[RequirePermission(...)]`、`[Authorize]` 或 `[AllowAnonymous]`。
 
-每个模块拥有独立的 `DbContext`（继承自 `ModuleDbContext`），在 `ConfigureServices` 中通过 `BuildingBlocks.Data` 提供的 `services.AddModuleDbContext<TDbContext>(...)` 统一装配（**写死拦截器顺序且全部以 `Scoped` 生命周期注册，禁止使用 `AddDbContextPool`**）：
+---
 
-```csharp
-services.AddModuleDbContext<IdentityDbContext>(configuration, schema: "identity", npgsql =>
-{
-    // 每个模块的迁移记录独立存放在各自 Schema 下（如 identity.__ef_migrations_history）
-    npgsql.MigrationsHistoryTable("__ef_migrations_history", "identity");
-    npgsql.MigrationsAssembly(typeof(IdentityDbContext).Assembly.FullName);
-});
-```
+## 6. 核心三模块设计与边界
 
-* **开发期生成迁移命令**（按模块独立执行，互不干扰）：
+### 6.1 `Modules.Platform`（`Order = 10`, Schema: `platform`，不可移除底座模块）
+- `platform.outbox_messages`：`PlatformDbContext` 重写 `OwnsOutboxTable => true`，唯一负责建表迁移。字段：`id`, `event_name`, `payload` (`jsonb`), `occurred_at`, `status`, `locked_until`, `processed_at`, `retry_count`, `next_retry_at`, `last_error`。
+- `platform.system_configs`：轻量 KV 系统参数表（`key`, `value`, `group`, `description`, `is_public` + 审计/软删/并发字段），对外提供只读契约 `IConfigReader`。
+- 后台任务：`OutboxProcessorHostedService`（监听 `OutboxWakeupChannel` + 5 秒兜底轮询，三段式短事务消费）。
+
+### 6.2 `Modules.Logging`（`Order = 20`, Schema: `logging`）
+- `logging.audit_logs`：统一承载 `AuditLogBehavior` 记录的操作审计与 `GlobalExceptionHandler` 上报的未处理异常详情（**不再单拆 `exception_logs` 表**），字段包括 `trace_id`, `user_id`, `username`, `action`, `resource`, `request_payload`, `is_success`, `error_code`, `error_message`, `details`, `duration_ms`, `ip_address`, `occurred_at`。
+- 实现 `IAuditLogQueue`（`ChannelAuditLogQueue`，有界队列非阻塞入队，队满丢弃并限频记录 Warning）+ `AuditLogWriterHostedService`（每秒批量写库，优雅停机时排空队列）+ `AuditLogCleanupHostedService`（基于 `IDistributedLock` 互斥清理过期日志）。
+
+### 6.3 `Modules.Identity`（`Order = 30`, Schema: `identity`，【Phase 2 待落地】）
+- **最小用户模型（严禁塞入行业业务字段）**：
+  - `identity.users`：`id`, `username`, `password_hash`, `nickname`, `email`, `avatar`, `is_active`, `is_super_admin`, `token_valid_after` + 审计/软删/乐观锁字段。
+  - `identity.refresh_tokens`：支持 Token 轮转与复用检测（`token_hash`, `user_id`, `family_id`, `expires_at`, `revoked_at`, `replaced_by_token_hash`）。
+  - `identity.roles`、`identity.user_roles`：RBAC 角色与绑定。
+  - `identity.menus`、`identity.role_menus`：目录/页面/按钮三级菜单树，包含 `code`（幂等种子唯一键）、`parent_id`、`path`、`component`、`icon`、`permission_code`、`sort_order`。
+  - `identity.role_permissions`：角色绑定的权限码集合。
+- **底座核心服务实现（强制走缓存 + 主动失效）**：
+  - `IPermissionChecker`：按 `userId` 缓存有效权限码集合及超级管理员标记，角色或授权变更时主动失效相关用户缓存。
+  - `IUserAccessValidator`：按 `userId` 缓存 `{ isActive, tokenValidAfter }`，禁用用户/改密/强制登出时更新 `token_valid_after` 并立即删缓存。
+- **用户信息扩展策略**：
+  - 非侵入扩展：业务模块自建 `<biz>.user_profiles`，通过 `user_id` 关联并订阅 `Identity.Contracts` 中的 `UserCreatedIntegrationEvent` / `UserDeletedIntegrationEvent`。
+  - 模板二开：直接扩展 `User` 实体并重新生成一次 Migration。
+
+---
+
+## 7. 数据访问、SaveChanges 管道与 Outbox 闭环
+
+### 7.1 多 Schema EF Core Code First 配置
+
+各模块在 `ConfigureServices` 中通过 `services.AddModuleDbContext<TDbContext>(configuration, Schema, Order)` 统一装配（`Scoped` 拦截器，**禁用 `AddDbContextPool`**）。每个模块独立的迁移命令：
 
 ```bash
-dotnet ef migrations add InitIdentity \
-  --project src/Modules/Identity/Chakra.Modules.Identity \
+dotnet ef migrations add Init<Module> \
+  --project src/Modules/<Name>/Chakra.Modules.<Name> \
   --startup-project src/Host/Chakra.ApiHost \
-  --context IdentityDbContext \
+  --context <Name>DbContext \
   --output-dir Infrastructure/Persistence/Migrations
 ```
 
-### 6.2 `ModuleDbContext` 全局约定与 Outbox 表归属
+### 7.2 `ModuleDbContext` 全局约定与拦截器顺序
 
-1. **`ModelBuilderExtensions.ApplyEntityConventions(schema)`**：
-   * 自动设置 `modelBuilder.HasDefaultSchema(schema)`。
-   * 所有 `Entity` 子类：`Id` 配置为 `ValueGeneratedNever()`（客户端雪花 ID）。
-   * 所有 `AuditableEntity` 子类：`IsDeleted` 映射到 `is_del` 并挂载全局过滤 `HasQueryFilter(e => !e.IsDeleted)`；`Version` 标记为 `.IsConcurrencyToken()`。
-2. **Outbox 表的统一映射与防迁移冲突**：
-   * `PlatformDbContext` 是唯一负责生成 `platform.outbox_messages` 建表迁移的上下文。
-   * 其他模块继承的 `ModuleDbContext` 基类同样映射 `OutboxMessage`（使其天然参与单次 `SaveChangesAsync` 的隐式原子事务），但显式配置 **`ToTable("outbox_messages", "platform", t => t.ExcludeFromMigrations())`**，杜绝其他模块生成重复建表迁移。
-3. **PostgreSQL 软删除唯一索引铁律**：
-   * 凡是软删除表上的业务唯一键（如用户名、邮箱、角色编码），**必须**配置部分唯一索引（Partial Unique Index），避免软删除后无法复用同名数据：
-
-```csharp
-builder.HasIndex(x => x.Username)
-       .IsUnique()
-       .HasFilter("is_del = false");
-```
-
-4. **拦截器拆分与 `SaveChangesAsync` 严序协同（全部 `Scoped` 注册）**：
+1. `ModelBuilderExtensions.ApplyEntityConventions(schema)`：设置 `HasDefaultSchema(schema)`、`Entity.Id` 为 `ValueGeneratedNever()`、忽略内存事件集合、`AuditableEntity.IsDeleted` 映射 `is_del` + 全局查询过滤 `HasQueryFilter(e => !e.IsDeleted)`、`Version` 标为 `.IsConcurrencyToken()`。
+2. Outbox 表归属：仅 `PlatformDbContext` 设置 `OwnsOutboxTable => true`；其余 `ModuleDbContext` 通过 `ToTable("outbox_messages", "platform", t => t.ExcludeFromMigrations())` 共享表映射但不生成重复迁移。
+3. **`SaveChangesAsync` 拦截器严序协同**：
 
 ```text
 SaveChangesAsync() 触发
-  │
   ├─ 1. DomainEventInterceptor（SavingChangesAsync，事务提交前）
-  │     └─ while 循环（maxDepth = 10）：先收集并 ClearDomainEvents() 再 IPublisher.Publish(...)
-  │        （铁律：IDomainEvent Handler 严禁再调用 SaveChangesAsync()，所有变更统一由外层原子提交）
-  │
+  │     └─ while 循环（maxDepth = 10）：收集并 ClearDomainEvents() 再 IPublisher.Publish(...)
+  │        （铁律：IDomainEvent Handler 严禁再调用 SaveChangesAsync()，所有变更由外层原子提交）
   ├─ 2. AuditableEntityInterceptor（SavingChangesAsync，必须在第 1 步之后）
-  │     └─ 为主操作及 DomainEventHandler 新增/修改的实体统一补齐雪花 ID（Added && Id == 0）、
-  │        审计时间（TimeProvider.GetUtcNow()）/操作人（ICurrentUser.UserId）与 Version；
-  │        通过检测 IsDeleted 属性由 false → true 变更填充 DeletedAt/DeletedBy
-  │
+  │     └─ 统一补齐主操作及级联实体的雪花 ID（Added && Id == 0）、UTC 时间、操作人、软删信息与 Version
   ├─ 3. OutboxSaveChangesInterceptor（SavingChangesAsync，必须在第 1 步之后）
-  │     └─ 一次性收集主操作 + 所有 DomainEventHandler 产生的 IntegrationEvents
-  │        → 通过 OutboxMessage.Create(...) 自行赋值雪花 ID 与 OccurredAt，Add 到当前 DbContext 同事务落库
-  │
-  ├─ 4. EF Core 执行 SQL 并提交数据库事务（ModuleDbContext 捕获 DbUpdateConcurrencyException → ConcurrencyException）
-  │
+  │     └─ 收集所有 Entity.IntegrationEvents → OutboxMessage.Create(...) 同事务入库
+  ├─ 4. EF Core 执行 SQL 并提交事务（DbUpdateConcurrencyException → ConcurrencyException）
   └─ 5. OutboxSaveChangesInterceptor（SavedChangesAsync，事务提交后）
-        └─ 仅当 CurrentTransaction is null（或显式事务提交后）发送 Channel 信号唤醒 OutboxProcessor；
-           SaveChangesFailedAsync 中务必复位本次保存的待唤醒状态标记
+        └─ 发送 OutboxWakeupChannel 信号唤醒 OutboxProcessor（失败时在 SaveChangesFailedAsync 复位状态）
 ```
 
-### 6.3 启动期安全自动迁移与幂等数据种子
+### 7.3 启动期并发安全迁移与 Dapper 规范
 
-* **多实例并发安全迁移**：`ApiHost` 启动时（由 `Database:AutoMigrate` 控制），通过 `PgDistributedLock` 使用**独占连接**获取 PostgreSQL 咨询锁，按模块 `Order` 顺序对每个 `ModuleDbContext` 执行 `await db.Database.MigrateAsync()`，完成后解锁并关闭连接。
-* **幂等数据种子（`IDataSeeder`）**：迁移完成后，按顺序执行所有 `IDataSeeder`（初始化超管、默认角色、聚合所有 `IMenuSeedProvider` 幂等 Upsert 菜单与按钮权限、初始化默认系统参数）。
+- `ModuleMigrator` 使用 `PgDistributedLock`（`pg_try_advisory_lock` 独占连接）保证多实例部署下按 `Order` 顺序安全执行 `MigrateAsync()`，随后按 `IDataSeeder.Order` 执行幂等种子。
+- 注：PostgreSQL 会话级咨询锁不兼容 PgBouncer Transaction Pooling 模式；若生产启用该模式，迁移与分布式锁需直连端口或改用租约表/Redis 实现。
 
-### 6.4 Dapper 读库规范
+### 7.4 CQRS 管道与 Outbox 三段式消费
 
-* 启动时全局设置 `DefaultTypeMap.MatchNamesWithUnderscores = true`。
-* 各模块定义专属连接工厂接口（如 `IIdentityDbConnectionFactory`），底层共享同一个 `NpgsqlDataSource` 连接池。
-* **铁律**：所有 Dapper SQL 必须显式带 Schema 前缀（`FROM identity.users`）且显式过滤 `WHERE is_del = false`。
+- **MediatR 12.5.0 管道**：`Controller → ValidationBehavior → AuditLogBehavior → Handler`。
+- **Outbox 消费（At-Least-Once，消费端必须幂等）**：
+  1. **短事务 1（抢占租约）**：`WITH claimed AS (... LIMIT 20 FOR UPDATE SKIP LOCKED) UPDATE ... SET status='Processing', locked_until=@lockedUntil RETURNING ...` 立刻提交释放行锁（同时回收超时 `locked_until < @utcNow` 的僵尸消息）。
+  2. **事务外派发**：`IntegrationEventRegistry.ResolveType(eventName)` 反序列化并 `IPublisher.Publish`。
+  3. **短事务 2（回写状态）**：成功置 `Processed`；失败按指数退避重置 `Pending`，超过 5 次转 `DeadLetter`。
 
-## 7. CQRS 管道与自研轻量 Outbox 闭环
+---
 
-### 7.1 MediatR 12.5.0 管道编排
+## 8. 基础设施与 HTTP 管道规范
 
-```text
-HTTP Request
-  └──► Controller (路由绑定 + [RequirePermission] + 可选 [Idempotent] + MediatR.Send + FromResult)
-        └──► 1. ValidationBehavior<,>    (自动执行 FluentValidation，失败抛出 ValidationException -> 422)
-              └──► 2. AuditLogBehavior<,> (拦截 ICommand 或 [AuditLog]，记录耗时并写入有界 Channel)
-                    └──► Handler (写操作走 EF Core DbContext；读操作走 Dapper；业务失败返回 Result<T>)
-```
+### 8.1 HTTP 中间件严格顺序（`Chakra.ApiHost`）
 
-### 7.2 自研轻量 Outbox（~200 行，短事务租约模式）
+1. `UseForwardedHeaders()`（配置可信反向代理网段与 `ForwardLimit`）
+2. `TraceContextMiddleware`（读取/生成 `X-Trace-Id`，注入响应头、日志 Scope 与慢请求告警 `>500ms`）
+3. `UseCors()`（**置于 `UseExceptionHandler` 之前**，确保异常响应也带 CORS 头）
+4. `SecurityHeadersMiddleware`（`nosniff`、`DENY`、`strict-origin-when-cross-origin`；请求体默认上限 `10MB` 配在 Kestrel）
+5. `UseSerilogRequestLogging()`（过滤 `/health/*` 探针噪音）
+6. `UseExceptionHandler()`（`GlobalExceptionHandler`）
+7. `UseRateLimiter()`（按 IP 限流敏感认证接口，429 返回 `ApiResult`）
+8. `UseAuthentication()`（JWT Bearer + `OnTokenValidated` 实时校验 `IUserAccessValidator`，401/403 返回 `ApiResult`）
+9. `UseAuthorization()`（`PermissionPolicyProvider` + `PermissionAuthorizationHandler`）
+10. `MapControllers()` / 模块 `MapEndpoints()` / `/health/live` & `/health/ready` / OpenAPI + Scalar
 
-* **事件稳定标识**：所有进入 Outbox 的 `IIntegrationEvent` 必须标注稳定字符串别名（如 `[EventName("identity.user_disabled.v1")]`），启动时扫描所有 `*.Contracts` 建立 `EventName <-> Type` 映射表。**严禁存储 CLR `AssemblyQualifiedName`**，避免类重命名或移动命名空间后存量消息反序列化失败。
-* **数据表（`platform.outbox_messages`）**：`id`, `event_name`, `payload JSONB`, `occurred_at`, `status`（`Pending` / `Processing` / `Processed` / `DeadLetter`）, `locked_until`, `processed_at`, `retry_count`, `next_retry_at`, `last_error`。
-* **三段式短事务消费（绝不在锁行事务内执行业务）**：
-  1. **短事务 1（抢占租约）**：使用 `SELECT ... FROM platform.outbox_messages WHERE status = 'Pending' AND next_retry_at <= now() ORDER BY occurred_at LIMIT 20 FOR UPDATE SKIP LOCKED` 批量抢占，立即更新为 `status = 'Processing'` 与 `locked_until = now() + interval '5 minutes'` 后**立刻提交事务释放行锁**。
-  2. **事务外派发**：逐条反序列化并通过 MediatR `IPublisher.Publish(...)` 派发给消费端。
-  3. **短事务 2（回写状态）**：成功则更新为 `Processed`；失败则按指数退避计算 `next_retry_at` 并重置为 `Pending`，超过最大重试次数标记为 `DeadLetter`。
-* **僵尸消息回收 & 消费端幂等铁律**：
-  * `OutboxProcessor` 每次轮询同时回收超时任务（`WHERE status = 'Processing' AND locked_until < now()` 重置为 `Pending`），防止实例宕机导致消息卡死。
-  * 该模式提供 **At-Least-Once（至少一次）** 投递保证，**所有 `IIntegrationEvent` 消费端 Handler 必须保证幂等性**。
+### 8.2 工程能力与本地 DX
 
-## 8. 现代化底座基础设施清单（小而全）
+- **优雅停机**：`HostOptions.ShutdownTimeout = 15s`；`AuditLogWriterHostedService` 在 `StopAsync` 先关闭 Channel 写入端并排空积压日志。
+- **OpenAPI + Scalar**：原生 `Microsoft.AspNetCore.OpenApi` + `Scalar.AspNetCore`，配合 `BearerSecurityDocumentTransformer` 注册 JWT Bearer 鉴权；主健采用 53 位短雪花（`5+6` 位宽），2164 年前均安全处于 JS `Number.MAX_SAFE_INTEGER` 之内，直接以 JSON 原生数值传输。
+- **一键本地环境**：根目录 `docker-compose.yml` 默认仅启动 PostgreSQL 17，`--profile full` 可按需拉起 Redis 与 Seq；支持 `--migrate-only` 独立迁移命令行参数。
 
-### 8.1 HTTP 中间件管道顺序（`Chakra.ApiHost`，严格按序）
+---
 
-1. `UseForwardedHeaders()`：正确解析反向代理后的客户端真实 IP 与协议。
-2. `TraceContextMiddleware`：最先读取或生成 `X-Trace-Id`，写入响应头与 Serilog `LogContext`，记录慢请求告警（如 > 500ms），确保后续所有异常/CORS 响应都携带追踪号。
-3. `UseCors()`：**必须置于 `UseExceptionHandler()` 之前**，确保 422/500 等异常响应同样携带 `Access-Control-Allow-Origin` 头；仅在配置了有效 Origin（支持环境变量 `CORS_ALLOWED_ORIGINS`）时启用。
-4. `SecurityHeadersMiddleware`：注入基础安全头（`X-Content-Type-Options: nosniff`、`X-Frame-Options: DENY`、`Referrer-Policy: strict-origin-when-cross-origin`）。*(注：全局请求体 10MB 上限通过 Kestrel `Limits.MaxRequestBodySize` 配置，文件上传接口单独使用 `[RequestSizeLimit]` 放宽，不放在此中间件中。)*
-5. `UseSerilogRequestLogging()`：位于异常拦截外层，准确记录最终 4xx/5xx 状态码与耗时（自动过滤 `/health/*` 探针噪音）；配合 `Program.cs` 顶部的 Bootstrap Logger 确保启动崩溃也有日志。
-6. `UseExceptionHandler()`（.NET 原生 **`IExceptionHandler`**）：统一拦截 422/409/400/500 并输出 `ApiResult<object?>`。
-7. `UseRateLimiter()`：原生限流中间件，对登录、刷新令牌等敏感接口按 IP 限流，返回统一 429 `ApiResult`。
-8. `UseAuthentication()`：JWT Bearer + `OnTokenValidated` 调用 `IUserAccessValidator`（结合 `ICacheService` 短 TTL 缓存 + 禁用/改密主动失效，校验 `is_active` 与 `token_valid_after`）；401/403 统一输出 `ApiResult`。
-9. `UseAuthorization()`：`PermissionPolicyProvider` + `PermissionAuthorizationHandler`（对接 `[RequirePermission]`，超管放行 + 缓存权限集合）。
-10. `MapControllers()` / Endpoints。
+## 9. 新增业务模块的标准 5 步接入流程 & v1.0 克制清单
 
-### 8.2 必备工程能力清单
+### 新增业务模块 5 步法
+1. **创建工程**：在 `src/Modules/<Name>/` 创建 `Chakra.Modules.<Name>`（及按需 `*.Contracts`），加入 `ChakraCore.slnx`。
+2. **配置数据层**：新建 `<Name>DbContext : ModuleDbContext`（固定 `Schema`，保持 `OwnsOutboxTable => false`），生成首个 Migration。
+3. **声明扩展点**：按需实现 `IPermissionDefinitionProvider`、`IMenuSeedProvider`（以 `code` 作为幂等键）、`IDataSeeder`。
+4. **编写 `<Name>Module.cs`**：实现 `IWebChakraModule`，设置 `Order >= 100`、`ApplicationAssemblies`、`ContractAssemblies`，注册 `AddModuleDbContext` 与服务。
+5. **挂载到组合根**：在 `Chakra.ApiHost.csproj` 添加引用，在 `Program.cs` 的 `modules` 数组追加 `new <Name>Module()`，运行 `dotnet test` 确保架构守卫全部通过。
 
-1. **防重复提交（轻量 `[Idempotent]`）**：
-   * 基于 `ICacheService` 实现的 Endpoint Filter / Action Filter，读取请求头 `X-Idempotency-Key`（短 TTL，如 10 秒），拦截前端双击或网络重试导致的 POST 重复创建。
-2. **启动期强类型配置校验（Fail-Fast）**：
-   * 所有配置类（`JwtSettings`、`SnowflakeOptions`、`RedisOptions`、`StorageOptions`）统一使用 `AddOptions<T>().BindConfiguration(...).ValidateDataAnnotations().ValidateOnStart()`。
-   * 启动时强校验：`JwtSettings:Secret` 禁止占位符或弱密钥；`Snowflake:WorkerId` 必须在 `0..15` 范围内，否则拒绝启动。
-3. **分级缓存（L1 + 可选 Redis L2）**：
-   * 封装 `ICacheService`，底层推荐 **`FusionCache`**（MIT）或 .NET 10 原生 `HybridCache`：默认进程内 L1；当 `Redis:Enabled = true` 时自动叠加 Redis L2 + 跨实例失效背板（Backplane）+ 防缓存击穿。
-4. **轻量分布式锁（`IDistributedLock`）**：
-   * 默认基于 PostgreSQL `pg_try_advisory_lock` 实现（零额外组件），保护 `LogCleanupBackgroundService` 及未来所有定时任务在多副本下不重复执行。
-   * **连接生命周期铁律**：因 PG 会话级咨询锁绑定物理 TCP 连接，`PgDistributedLock` 拿到锁后，必须在返回的 `IAsyncDisposable` 句柄内部**独占持有该条已打开的 `NpgsqlConnection`**，直到 `DisposeAsync` 先执行 `pg_advisory_unlock` 再关闭归还连接池。
-   * **PgBouncer 兼容说明**：会话级咨询锁不兼容 PgBouncer 的 Transaction Pooling 模式；若生产环境启用该模式，迁移与分布式锁需配置直连端口，或将 `IDistributedLock` 切换为 PG 租约表 / Redis 实现。
-5. **后台任务与优雅停机（Graceful Shutdown）**：
-   * `OutboxProcessor`、`AuditLogProcessor`、`LogCleanupBackgroundService` 均使用 `BackgroundService` + `PeriodicTimer`。
-   * `AuditLogProcessor` 在 `StopAsync` 时先关闭有界 Channel 写入端，将队列中剩余日志排空落库后再退出；宿主配置 `HostOptions.ShutdownTimeout = TimeSpan.FromSeconds(15)`。
-6. **健康检查、可观测性与现代 API 文档（DX）**：
-   * 暴露 `/health/live`（进程存活）与 `/health/ready`（检查 PostgreSQL、可选 Redis 连通性）。
-   * 预留 `OpenTelemetry` 接入点（Tracing + Metrics + OTLP 导出），按配置开关启用。
-   * 使用 .NET 10 原生 `Microsoft.AspNetCore.OpenApi` + **`Scalar.AspNetCore`** 替代传统 Swashbuckle，并通过自定义 `IOpenApiSchemaTransformer` 将 `long` / `long?` 映射为 `string`（配合 `LongToStringJsonConverter`），防止前端精度丢失。
-   * 根目录提供 `docker-compose.yml`（默认仅起 PostgreSQL，`--profile full` 可选拉起 Redis 与 Seq），做到 `docker compose up -d && dotnet run` 两分钟跑通。
-
-## 9. v1.0 克制清单（明确“不放进底座”的能力）
-
-为了守住“小而优雅”，以下能力仅保留架构扩展点，**绝不写进 v1.0 底座核心**：
+### v1.0 克制清单（明确“不放进底座”的能力）
 
 | 能力 | 暂不纳入原因 | 未来扩展方式 |
 | :--- | :--- | :--- |
-| **多租户（Multi-Tenancy）** | 会瞬间让所有 Dapper SQL、全局过滤器、缓存 Key 和唯一索引复杂度翻倍 | 确有 SaaS 需求时再以 `ITenantContext` + EF 拦截器独立演进 |
-| **行级数据权限（部门树/DataScope）** | 强绑定具体组织架构，通用性差 | 作为独立业务模块 `Modules.Organization` 按需接入 |
-| **重型任务调度（Hangfire / Quartz）** | 引入大量调度表和运维负担 | 底座仅靠 `BackgroundService` + PG 轻锁够用；复杂 Cron 留作可选扩展 |
-| **外部 MQ（RabbitMQ / Kafka）** | 单体阶段纯属过度设计 | Outbox 已解耦事件持久化与派发，拆微服务时仅需替换投递目标 |
+| **多租户（Multi-Tenancy）** | 会使所有 Dapper SQL、全局过滤器、缓存 Key 与局部唯一索引复杂度翻倍 | 确有 SaaS 需求时再以 `ITenantContext` + 拦截器独立演进 |
+| **行级数据权限（DataScope）** | 强绑定组织架构与业务语义 | 作为独立业务模块 `Modules.Organization` 按需接入 |
+| **重型调度框架（Hangfire/Quartz）** | 引入大量调度表和运维负担 | 底座仅靠 `BackgroundService` + `IDistributedLock`；复杂 Cron 留作按需引入 |
+| **外部 MQ（RabbitMQ/Kafka）** | 单体阶段属于过度设计 | Outbox 已解耦持久化与派发，拆微服务时替换投递器即可 |
 | **后端多语言翻译表** | 维护成本高且拖慢查询 | 坚持 `ErrorCode` + 前端国际化映射方案 |
+
+---
+
+## 10. 当前施工状态与待修改 / 演进清单（Review Backlog）
+
+### 10.1 已完成基线（Phase 0 & Phase 1）
+- [x] `BuildingBlocks.Core / Data / Infrastructure / Web` 四件套拆分与 `NetArchTest` 12 条基础架构守卫落地。
+- [x] `SaveChanges` 三段式拦截器、雪花 ID、时区 UTC 改造、SSRF/路径穿越工具、Fail-Fast Options 校验落地。
+- [x] `Modules.Platform`（`OutboxProcessorHostedService` + `system_configs` CRUD + 首个迁移）与 `Modules.Logging`（有界 Channel 审计队列 + 批量写入 + 定时清理 + Dapper 分页查询 + 首个迁移）落地。
+
+---
+
+### 10.2 待修改与架构加固清单（建议按优先级整改）
+
+#### 【P0】正确性、安全与契约闭环（最高优先级）
+
+1. [x] **修复 Scoped `OutboxSaveChangesInterceptor` 跨 `DbContext` 状态污染**
+   - 已改用 `ConditionalWeakTable<DbContext, OutboxPendingState>` 按 `DbContext` 隔离状态，并在 `SaveChangesFailed` 中恢复实体事件并置 `OutboxMessage` 为 `Detached`。
+2. [x] **补齐全链路统一 `ApiResult<T>` 与 JSON 序列化闭环**
+   - 已配置 `ApiBehaviorOptions.InvalidModelStateResponseFactory`、启用 `UseChakraStatusCodePages()`（覆盖 404/405/415 等空状态响应）并配置 `ConfigureHttpJsonOptions`。
+3. [x] **映射 PostgreSQL 唯一约束与并发冲突错误码（消除 500 泄漏）**
+   - 已在 `ModuleDbContext` 将 PG `23505`（唯一冲突）映射为 `ConflictException`（409），`40001`/`40P01` 映射为 `ConcurrencyException`（409）。
+4. [x] **修复 `ICacheService` 无法缓存 `null` 值与 `[Idempotent]` 并发竞态**
+   - 已在 `MemoryCacheService` 与 `RedisCacheService` 支持空值哨兵缓存，在 Redis 模式补齐 L1+L2 + Pub/Sub 失效背板，新增原子 `TrySetAsync`（Redis `SET NX`）；`[Idempotent]` 改用原子加锁并在异常/422/5xx 时自动释放键；移除 `PUT` 配置接口上的多余 `[Idempotent]`。
+5. [x] **消除认证/授权 Fail-Open 降级与超管撤权延迟**
+   - 已调整 `OnTokenValidated` 缺失 `IUserAccessValidator` 时 Fail-Closed；`PermissionAuthorizationHandler` 缺失 `IPermissionChecker` 时 Fail-Closed，并将超管判定收敛至 `IPermissionChecker` 缓存（`PermissionMetadata.SuperAdminWildcard`）；`[RequirePermission]` 构造禁止空参数。
+   - 后续补充：待 Phase 2 `IdentityModule` 落地后，在启动期增加强校验。
+6. [x] **修复 `PostgresReadinessHealthCheck` “假绿”并补齐 Redis 探活**
+   - 缺失 `NpgsqlDataSource` 时 `/health/ready` 已改为返回 `Unhealthy`，并增加 `RedisReadinessHealthCheck`（启用 Redis 时执行 `PING` 探活）。
+
+---
+
+#### 【P1】数据可靠性、可观测性与架构边界微调
+
+7. [x] **修正 `AuditableEntityInterceptor` 与 `PlatformDataSeeder` 细节缺陷**
+   - 已在 `AuditableEntityInterceptor` 的 `Added && IsDeleted` 分支补齐 `DeletedAt`/`DeletedBy`；`PlatformDataSeeder` 在种子保存前清理集成事件，避免首次初始化误发业务事件。
+8. [x] **解决审计日志重复入队、查询反模式与字段错位**
+   - 已通过 `IRequestContext.MarkAuditRecorded()` 与 `GlobalExceptionHandler` 去重 500 审计记录；为 `AuditLogEntry` 补全 `ErrorMessage` 并修复 `AuditLog.FromEntry` 字段映射；`GetAuditLogs` 改用动态 `WHERE` 拼接并新增 `GetAuditLogById` 详情接口；`AuditLogWriterHostedService` 增加瞬时重试与 Serilog 兜底；`AuditLogCleanupHostedService` 改为分批 `DELETE`。
+   - 后续注意：当前 `RequestPayload` 仍保留可选字段（默认 `null`），待需要请求体脱敏采集中再接入；异步审计队列定位为“尽力而为操作审计（不阻塞主事务）”。
+9. [x] **强化 `Outbox` 可运维性与模块启动校验**
+   - 已为 `platform.outbox_messages` 索引增加局部过滤 `status IN ('Pending', 'Processing')`，`ClaimBatchAsync` 补全 `ORDER BY occurred_at, id`；新增 `OutboxCleanupHostedService` 分批清理历史 `Processed` 记录；`ModuleMigrator` 启动前已校验存在唯一 `OwnsOutboxTable` 且拥有最小 `Order`。
+   - 后续补充：DeadLetter 人工查询与重放端点可按运营需求在管理后台补充。
+10. [x] **收敛“伪数据库无关性”并强化现行架构守卫**
+    - 保持单模块单项目 + 垂直切片简洁性；已将 `UpsertSystemConfigBody` 移入 `Controllers/` 并拆出 `PublicConfigsController` 与 `AdminSystemConfigsController`；`ArchitectureGuardTests` 已新增 `IIntegrationEvent` 必须位于 `*.Contracts`、`*.Contracts` 禁止放服务实现、`.Application` 禁止引用 `BackgroundJobs/Seeding` 及全部模块均被 `ApiHost` 挂载的守卫。
+11. [x] **主键与 `long` 序列化策略决策（已定稿：53 位短雪花 `5 + 6` + 原生 JSON 数字）**
+    - 已将 `SnowflakeIdGenerator` 调优为 `WorkerIdBitLength = 5`（32 节点 `0..31`）+ `SeqBitLength = 6`（6.4 万/秒，2164 年前安全保持 `<= 9,007,199,254,740,991`），并清理全局 `LongToStringJsonConverter` 与 `LongToStringOpenApiSchemaTransformer`，同步将 `PagedResult.Total` 升级为 `long`。
+    - 后续注意：若多副本容器化部署无法人工区分 `Snowflake:WorkerId`，后续可补充基于 PostgreSQL 租约表的自动 `WorkerId` 分配。
+
+---
+
+#### 【P2】工程 DX 与配置运维细节
+
+12. [x] **补齐独立迁移 CLI 与环境默认配置**：已为 `Program.cs` 增加 `--migrate-only` 启动参数，并将 `appsettings.Development.json` 的 `Database:AutoMigrate` 设为 `true`。
+13. [x] **OpenAPI & 基础工程规范完善**：已注册 `BearerSecurityDocumentTransformer`、补充 `chakra_api/global.json`、将 `chakra_api/.editorconfig` 注释统一为英文、将 `LocalFileStorageService` 超限异常调整为 `413` 并增加 `contentType` 格式校验。
+    - 后续注意：生产部署若未位于可信内网代理后，需按需关闭 `ReverseProxy:TrustPrivateNetworks` 并显式配置 `KnownProxies`/`KnownNetworks`；多副本文件存储需搭配共享 PVC 或接入 S3/MinIO。
+
+---
+
+### 10.3 Phase 2 & Phase 3 后续施工清单
+
+#### Phase 2：`Modules.Identity` 核心认证与权限闭环
+- [x] 建表与迁移：`users`、`refresh_tokens`、`roles`、`user_roles`、`menus`、`role_menus`、`role_permissions`（所有软删业务唯一键配置 `WHERE is_del = false` 局部唯一索引）。
+- [x] 实现认证流：登录、Refresh Token 轮转与复用检测吊销、登出/踢下线（刷新 `token_valid_after`）、修改密码；为登录/刷新端点挂载 `[EnableRateLimiting("auth-ip-limit")]`（对应 `HostServiceCollectionExtensions.AuthRateLimitPolicy`）。
+- [x] 实现带缓存的 `IPermissionChecker` 与 `IUserAccessValidator`（角色权限变更联动失效，确保超管撤权即时生效）。
+- [x] 实现汇聚所有 `IPermissionDefinitionProvider` + `IMenuSeedProvider` 的启动期幂等同步 Seeder（不覆盖管理员在后台手动修改的菜单标题与排序）及默认超管初始化。
+- [x] 实现用户/角色/菜单/权限管理 API（全量标注 `[RequirePermission]`）。
+
+#### Phase 3：真实数据库集成测试与运营文档
+- [ ] 新增 `Chakra.Tests.Integration`（`WebApplicationFactory` + `Testcontainers` PostgreSQL），覆盖真实 PG 迁移、并发 `23505` 冲突、`FOR UPDATE SKIP LOCKED` Outbox 派发、`PgDistributedLock`、Dapper 分页、以及“超管登录 → 查动态菜单 → 授权 → 禁用用户旧 Token 立即 401 → 审计入库”端到端闭环。
+- [ ] 根据架构决策补充运维部署指南（多副本 Redis Backplane、Snowflake `WorkerId`（`0..31`）分配/自动租约、共享存储/S3 接入、PgBouncer 直连端口说明及独立 `--migrate-only` Job 示例）。

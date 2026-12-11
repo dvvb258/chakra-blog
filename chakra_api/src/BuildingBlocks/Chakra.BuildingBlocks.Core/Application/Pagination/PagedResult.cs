@@ -14,7 +14,7 @@ public class PagedResult<T>
     /// <summary>
     /// Total matching record count.
     /// </summary>
-    public int Total { get; set; }
+    public long Total { get; set; }
 
     /// <summary>
     /// 1-based current page index.
@@ -29,7 +29,7 @@ public class PagedResult<T>
     /// <summary>
     /// Total page count.
     /// </summary>
-    public int TotalPages => PageSize > 0 ? (int)Math.Ceiling((double)Total / PageSize) : 0;
+    public long TotalPages => PageSize > 0 ? (long)Math.Ceiling((double)Total / PageSize) : 0;
 
     /// <summary>
     /// Whether a previous page exists.

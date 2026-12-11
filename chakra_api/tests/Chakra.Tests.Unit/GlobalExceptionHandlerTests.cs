@@ -2,6 +2,7 @@ using System.Text.Json;
 using Chakra.BuildingBlocks.Core.Abstractions;
 using Chakra.BuildingBlocks.Core.Application.Results;
 using Chakra.BuildingBlocks.Core.Exceptions;
+using Chakra.BuildingBlocks.Web.Identity;
 using Chakra.BuildingBlocks.Web.Middleware;
 using FluentAssertions;
 using Microsoft.AspNetCore.Http;
@@ -112,6 +113,66 @@ public class GlobalExceptionHandlerTests
         auditQueue.Entries.Should().ContainSingle();
         auditQueue.Entries[0].TraceId.Should().Be("trace-500");
         auditQueue.Entries[0].ErrorCode.Should().Be("SYSTEM.INTERNAL_ERROR");
+        auditQueue.Entries[0].ErrorMessage.Should().Be("sensitive connection string leaked");
         auditQueue.Entries[0].Details.Should().Contain("sensitive connection string leaked");
+    }
+
+    [Fact]
+    public async Task ConflictException_ShouldReturn409Conflict()
+    {
+        var handler = new GlobalExceptionHandler(
+            new StubHostEnvironment(Environments.Production),
+            TimeProvider.System,
+            NullLogger<GlobalExceptionHandler>.Instance);
+
+        var httpContext = new DefaultHttpContext();
+        httpContext.Response.Body = new MemoryStream();
+        httpContext.Items[TraceContextMiddleware.TraceIdItemKey] = "trace-409";
+
+        var handled = await handler.TryHandleAsync(
+            httpContext,
+            new ConflictException("Duplicate configuration key."),
+            CancellationToken.None);
+
+        handled.Should().BeTrue();
+        httpContext.Response.StatusCode.Should().Be(409);
+
+        httpContext.Response.Body.Position = 0;
+        var payload = await JsonSerializer.DeserializeAsync<ApiResult<object?>>(
+            httpContext.Response.Body,
+            new JsonSerializerOptions(JsonSerializerDefaults.Web));
+
+        payload.Should().NotBeNull();
+        payload!.Code.Should().Be(409);
+        payload.ErrorCode.Should().Be("SYSTEM.CONFLICT");
+    }
+
+    [Fact]
+    public async Task UnhandledException_WhenAlreadyAuditedByBehavior_ShouldNotEnqueueDuplicateAuditLog()
+    {
+        var auditQueue = new RecordingAuditLogQueue();
+        var services = new ServiceCollection()
+            .AddSingleton<IAuditLogQueue>(auditQueue)
+            .BuildServiceProvider();
+
+        var handler = new GlobalExceptionHandler(
+            new StubHostEnvironment(Environments.Production),
+            TimeProvider.System,
+            NullLogger<GlobalExceptionHandler>.Instance);
+
+        var httpContext = new DefaultHttpContext
+        {
+            RequestServices = services,
+        };
+        httpContext.Response.Body = new MemoryStream();
+        httpContext.Items[HttpRequestContext.AuditLogRecordedItemKey] = true;
+
+        await handler.TryHandleAsync(
+            httpContext,
+            new InvalidOperationException("boom"),
+            CancellationToken.None);
+
+        httpContext.Response.StatusCode.Should().Be(500);
+        auditQueue.Entries.Should().BeEmpty();
     }
 }

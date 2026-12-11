@@ -1,11 +1,12 @@
 using Chakra.BuildingBlocks.Core.Abstractions;
+using Chakra.BuildingBlocks.Core.Constants;
 using Microsoft.AspNetCore.Authorization;
 
 namespace Chakra.BuildingBlocks.Web.Authorization;
 
 /// <summary>
-/// Evaluates <see cref="PermissionRequirement"/> with super-admin bypass, cached permission store lookup,
-/// and JWT <c>permission</c> claim fallback.
+/// Evaluates <see cref="PermissionRequirement"/> strictly via <see cref="IPermissionChecker"/> (fail-closed if unavailable).
+/// Super-administrator status is resolved from the authoritative cached permission store rather than static JWT role claims.
 /// </summary>
 public sealed class PermissionAuthorizationHandler : AuthorizationHandler<PermissionRequirement>
 {
@@ -16,7 +17,7 @@ public sealed class PermissionAuthorizationHandler : AuthorizationHandler<Permis
     /// Initializes a new instance of the <see cref="PermissionAuthorizationHandler"/> class.
     /// </summary>
     /// <param name="currentUser">Current authenticated user.</param>
-    /// <param name="permissionChecker">Optional cached permission resolver.</param>
+    /// <param name="permissionChecker">Authoritative cached permission resolver.</param>
     public PermissionAuthorizationHandler(
         ICurrentUser currentUser,
         IPermissionChecker? permissionChecker = null)
@@ -30,37 +31,20 @@ public sealed class PermissionAuthorizationHandler : AuthorizationHandler<Permis
         AuthorizationHandlerContext context,
         PermissionRequirement requirement)
     {
-        if (!_currentUser.IsAuthenticated)
+        if (!_currentUser.IsAuthenticated || _currentUser.UserId <= 0 || requirement.Permissions.Count == 0)
         {
             return;
         }
 
-        // Super administrators bypass granular permission checks.
-        if (_currentUser.IsInRole("super_admin") || _currentUser.IsInRole("SuperAdmin"))
+        // Fail closed when no authoritative IPermissionChecker is registered.
+        if (_permissionChecker is null)
         {
-            context.Succeed(requirement);
             return;
         }
 
-        if (requirement.Permissions.Count == 0)
-        {
-            context.Succeed(requirement);
-            return;
-        }
-
-        if (_permissionChecker is not null && _currentUser.UserId > 0)
-        {
-            var granted = await _permissionChecker.GetUserPermissionsAsync(_currentUser.UserId);
-            if (requirement.Permissions.Any(granted.Contains))
-            {
-                context.Succeed(requirement);
-            }
-
-            return;
-        }
-
-        var claimPermissions = context.User.FindAll("permission").Select(c => c.Value);
-        if (requirement.Permissions.Any(p => claimPermissions.Contains(p, StringComparer.Ordinal)))
+        var granted = await _permissionChecker.GetUserPermissionsAsync(_currentUser.UserId);
+        if (granted.Contains(PermissionMetadata.SuperAdminWildcard)
+            || requirement.Permissions.Any(granted.Contains))
         {
             context.Succeed(requirement);
         }

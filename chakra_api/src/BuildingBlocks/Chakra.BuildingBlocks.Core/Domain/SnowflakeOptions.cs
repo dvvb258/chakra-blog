@@ -13,8 +13,8 @@ public sealed class SnowflakeOptions
     public const string SectionName = "Snowflake";
 
     /// <summary>
-    /// Unique worker identifier for the current application instance (0..15).
+    /// Unique worker identifier for the current application instance (0..31).
     /// </summary>
-    [Range(0, 15, ErrorMessage = "Snowflake:WorkerId must be between 0 and 15.")]
+    [Range(0, 31, ErrorMessage = "Snowflake:WorkerId must be between 0 and 31.")]
     public ushort WorkerId { get; set; } = 1;
 }

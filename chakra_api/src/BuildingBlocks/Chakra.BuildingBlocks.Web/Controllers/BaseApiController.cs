@@ -1,4 +1,5 @@
 using Chakra.BuildingBlocks.Core.Application.Results;
+using Chakra.BuildingBlocks.Web.Middleware;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.Extensions.DependencyInjection;
@@ -87,7 +88,7 @@ public abstract class BaseApiController : ControllerBase
 
     private string GetTraceId()
     {
-        return HttpContext?.Items["TraceId"] as string
+        return HttpContext?.Items[TraceContextMiddleware.TraceIdItemKey] as string
             ?? HttpContext?.TraceIdentifier
             ?? string.Empty;
     }

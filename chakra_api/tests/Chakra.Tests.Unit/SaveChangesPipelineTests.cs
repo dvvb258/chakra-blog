@@ -1,6 +1,7 @@
 using Chakra.BuildingBlocks.Core.Abstractions;
 using Chakra.BuildingBlocks.Core.Domain;
 using Chakra.BuildingBlocks.Core.Events;
+using Chakra.BuildingBlocks.Core.Exceptions;
 using Chakra.BuildingBlocks.Data.Interceptors;
 using Chakra.BuildingBlocks.Data.Outbox;
 using Chakra.BuildingBlocks.Data.Persistence;
@@ -70,6 +71,8 @@ public class SaveChangesPipelineTests
         }
 
         public static SampleOrder CreateWithZeroId(string code) => new() { Code = code };
+
+        public void RecordIntegrationEvent(string note) => AddIntegrationEvent(new AuditCreatedIntegrationEvent(note));
     }
 
     private sealed class SampleFollowUp : AuditableEntity
@@ -217,6 +220,8 @@ public class SaveChangesPipelineTests
             followUp.Id.Should().BeGreaterThan(0);
             followUp.CreatedBy.Should().Be(9001L);
             followUp.IsDeleted.Should().BeTrue();
+            followUp.DeletedAt.Should().Be(new DateTimeOffset(2026, 12, 9, 8, 0, 0, TimeSpan.Zero));
+            followUp.DeletedBy.Should().Be(9001L);
 
             // 2. Integration events from both primary entity and domain event handler persisted atomically.
             var outboxRows = await db.OutboxMessages.OrderBy(m => m.Id).ToListAsync();
@@ -259,5 +264,103 @@ public class SaveChangesPipelineTests
             await act.Should().ThrowAsync<InvalidOperationException>()
                 .WithMessage("*exceeded maximum depth*");
         }
+    }
+
+    [Fact]
+    public async Task OutboxSaveChangesInterceptor_WhenSaveFails_ShouldRestoreEventsAndDetachOutboxMessages()
+    {
+        var (provider, _, channel) = BuildContainer($"rollback-{Guid.NewGuid()}");
+        await using (provider)
+        {
+            long orderId;
+            using (var setupScope = provider.CreateScope())
+            {
+                var setupDb = setupScope.ServiceProvider.GetRequiredService<TestModuleDbContext>();
+                var order = SampleOrder.Create("ORD-RETRY");
+                setupDb.Orders.Add(order);
+                await setupDb.SaveChangesAsync();
+                orderId = order.Id;
+                channel.Reader.TryRead(out _).Should().BeTrue();
+            }
+
+            using var scope = provider.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<TestModuleDbContext>();
+            var existing = await db.Orders.SingleAsync(o => o.Id == orderId);
+
+            // Force a real EF Core concurrency failure after OutboxSaveChangesInterceptor stages the event.
+            db.Entry(existing).Property(x => x.Version).OriginalValue = 999;
+            existing.SoftDelete();
+            existing.RecordIntegrationEvent("retry-safe");
+
+            var failedAct = async () => await db.SaveChangesAsync();
+            await failedAct.Should().ThrowAsync<ConcurrencyException>();
+
+            // Staged integration events must be restored and temporary OutboxMessage entries detached without signaling.
+            existing.IntegrationEvents.Should().ContainSingle();
+            db.ChangeTracker.Entries<OutboxMessage>().Count(e => e.State == EntityState.Added).Should().Be(0);
+            channel.Reader.TryRead(out _).Should().BeFalse();
+
+            // Retry with the current Version -> succeeds and emits exactly one new OutboxMessage for the restored event.
+            var countBeforeRetry = await db.OutboxMessages.CountAsync();
+            db.Entry(existing).Property(x => x.Version).OriginalValue = 1;
+            await db.SaveChangesAsync();
+
+            existing.IntegrationEvents.Should().BeEmpty();
+            var countAfterRetry = await db.OutboxMessages.CountAsync();
+            countAfterRetry.Should().Be(countBeforeRetry + 1);
+            channel.Reader.TryRead(out _).Should().BeTrue();
+        }
+    }
+
+    [Fact]
+    public async Task OutboxSaveChangesInterceptor_SharedAcrossMultipleDbContexts_ShouldIsolateStatePerContext()
+    {
+        var fixedTime = new FixedTimeProvider(new DateTimeOffset(2026, 12, 9, 8, 0, 0, TimeSpan.Zero));
+        var wakeupChannel = new OutboxWakeupChannel();
+        var registry = new IntegrationEventRegistry();
+        registry.RegisterType(typeof(AuditCreatedIntegrationEvent));
+
+        var sharedInterceptor = new OutboxSaveChangesInterceptor(registry, wakeupChannel, fixedTime);
+
+        var optionsA = new DbContextOptionsBuilder<TestModuleDbContext>()
+            .UseInMemoryDatabase($"ctx-a-{Guid.NewGuid()}")
+            .AddInterceptors(sharedInterceptor)
+            .Options;
+        var optionsB = new DbContextOptionsBuilder<TestModuleDbContext>()
+            .UseInMemoryDatabase($"ctx-b-{Guid.NewGuid()}")
+            .AddInterceptors(sharedInterceptor)
+            .Options;
+
+        await using var dbA = new TestModuleDbContext(optionsA);
+        await using var dbB = new TestModuleDbContext(optionsB);
+
+        // Seed an order in dbB so we can trigger a real SaveChangesAsync failure on dbB.
+        var orderB = SampleOrder.Create("ORD-B");
+        orderB.ClearEvents();
+        dbB.Orders.Add(orderB);
+        await dbB.SaveChangesAsync();
+        wakeupChannel.Reader.TryRead(out _).Should().BeFalse();
+
+        // Stage an event on Context A without completing SaveChanges yet.
+        var entityA = SampleFollowUp.Create("from-A");
+        dbA.FollowUps.Add(entityA);
+        await sharedInterceptor.SavingChangesAsync(
+            new Microsoft.EntityFrameworkCore.Diagnostics.DbContextEventData(null!, (_, _) => "saving", dbA),
+            default);
+
+        // Fail Context B's SaveChangesAsync; Context B's rollback must NOT wipe Context A's pending state.
+        dbB.Entry(orderB).Property(x => x.Version).OriginalValue = 999;
+        orderB.SoftDelete();
+        var actB = async () => await dbB.SaveChangesAsync();
+        await actB.Should().ThrowAsync<ConcurrencyException>();
+        wakeupChannel.Reader.TryRead(out _).Should().BeFalse();
+
+        // Now complete Context A's SavedChanges notification -> Context A must still signal wakeup.
+        await sharedInterceptor.SavedChangesAsync(
+            new Microsoft.EntityFrameworkCore.Diagnostics.SaveChangesCompletedEventData(null!, (_, _) => "saved", dbA, 1),
+            1);
+
+        wakeupChannel.Reader.TryRead(out var signaled).Should().BeTrue();
+        signaled.Should().BeTrue();
     }
 }

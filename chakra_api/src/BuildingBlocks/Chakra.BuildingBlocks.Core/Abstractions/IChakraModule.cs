@@ -26,9 +26,14 @@ public interface IChakraModule
     int Order => 100;
 
     /// <summary>
-    /// Assemblies scanned for MediatR handlers, FluentValidation validators, and integration events.
+    /// Assemblies scanned for MediatR handlers and FluentValidation validators.
     /// </summary>
     IEnumerable<Assembly> ApplicationAssemblies => [GetType().Assembly];
+
+    /// <summary>
+    /// Public <c>*.Contracts</c> assemblies exposed by this module for integration event discovery.
+    /// </summary>
+    IEnumerable<Assembly> ContractAssemblies => [];
 
     /// <summary>
     /// Registers module services, persistence contexts, and configuration bindings.

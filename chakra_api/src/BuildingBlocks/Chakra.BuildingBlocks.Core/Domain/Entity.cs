@@ -81,4 +81,13 @@ public abstract class Entity
         _domainEvents.Clear();
         _integrationEvents.Clear();
     }
+
+    /// <summary>
+    /// Restores integration events back into the entity buffer when a persistence attempt fails before commit.
+    /// </summary>
+    /// <param name="events">Previously captured integration events.</param>
+    internal void RestoreIntegrationEvents(IEnumerable<IIntegrationEvent> events)
+    {
+        _integrationEvents.InsertRange(0, events);
+    }
 }

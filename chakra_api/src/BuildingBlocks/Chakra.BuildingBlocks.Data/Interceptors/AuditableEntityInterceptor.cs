@@ -78,6 +78,12 @@ public sealed class AuditableEntityInterceptor : SaveChangesInterceptor
                 auditable.CreatedBy = actorId;
                 auditable.UpdatedAt = utcNow;
                 auditable.UpdatedBy = actorId;
+                if (auditable.IsDeleted)
+                {
+                    auditable.DeletedAt ??= utcNow;
+                    auditable.DeletedBy ??= actorId;
+                }
+
                 if (auditable.Version <= 0)
                 {
                     auditable.Version = 1;
